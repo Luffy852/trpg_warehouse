@@ -1696,7 +1696,7 @@ check('S2-16：上传页按条目根目录关联图片，直接选单篇文件�
   assert.ok(up.includes('return parts[0] ||'), '直接选单篇文件夹时须取顶层目录名');
   assert.ok(up.includes('sort((a, b) => b.dir.length - a.dir.length)'), '多条目须长根优先');
   assert.ok(up.includes('parents.find((p) => belongsToDir(dir, p.dir))'), '图片须按根目录归属关联');
-  assert.ok(html.includes('一次拖多个或分几次加都行'), '页面须明示支持多文件夹/多次添加');
+  assert.ok(html.includes('建议一次一篇逐篇加'), '页面须明示可分次添加');
 });
 
 // ---------- S2-17 资源管理台按钮态与模组管理台对齐 ----------
@@ -1779,7 +1779,7 @@ check('S2-23：上传页支持拖入多个文件夹，并可多次累加选择',
   const html = readFileSync(join(ROOT, 'web/upload/resource/index.html'), 'utf8');
   const up = readFileSync(join(ROOT, 'web/assets/resource-upload-app.js'), 'utf8');
   assert.ok(html.includes('id="dropZone"') && html.includes('把条目文件夹拖到这里'), '缺拖拽区');
-  assert.ok(html.includes('可一次拖多个文件夹，也可以分几次添加'), '页面须说明多文件夹');
+  assert.ok(html.includes('可以分几次拖入或选择'), '页面须说明可分次添加');
   assert.ok(up.includes('async function filesFromDrop'), '缺拖拽目录递归读取');
   assert.ok(up.includes('await walkEntry(child, path, out)'), '目录须递归读到空批');
   assert.ok(up.includes('function fileKey(file)') && up.includes('rawFiles = [...rawFiles, ...newFiles]'), '选择须累加去重');
@@ -1796,7 +1796,9 @@ check('S2-24：标题→叙述→可折叠数据卡，六维/动作/反应按主
   assert.ok(app.includes('function cardSectionHtml(text)'), '特质/动作/反应须分块');
   assert.ok(app.includes('function abilityRows(v)'), '六维须还原为属性表');
   assert.ok(app.includes('<details class="entry-stat-detail">'), '数据卡须默认折叠');
-  assert.ok(app.includes('数据卡与动作（点开查看）'), '折叠入口须是日常说法');
+  assert.ok(app.includes('<summary>${escapeHtml(name)}</summary>'), '折叠标题须显示条目名，不是技术说明');
+  assert.ok(app.includes('<th>数值(调整)</th>') && app.includes('(${escapeHtml(String(a.mod))})</td>'), '六维须数值与调整同格、豁免单列');
+  assert.ok(app.includes('class="stat-grid"') && app.includes('core core--side'), '六维表与附加属性须左右并排');
   assert.ok(app.includes("e.kind !== 'creature'"), '生物不得再重复输出独立数据卡区块');
   assert.ok(app.includes("bonus_actions: '附赠动作'") && app.includes("gear: '装备'"), '缺主控台同名字段');
   assert.ok(app.includes("['traits', 'actions', 'bonus_actions', 'bonus', 'reactions', 'legendary_actions']"), '分区须含附赠/传奇动作');
@@ -1838,22 +1840,22 @@ check('S2-27：数据卡浅底深字（对齐主控台怪物图鉴），条目�
   assert.ok(css.includes('.abtable th { background: var(--card-head)'), '六维表头须浅色');
   assert.ok(css.includes('.blk p b { color: var(--card-accent)'), '动作名须加粗并用标题色');
   assert.ok(css.includes('.statblock .entry-table th { background: var(--card-head)'), '数据卡内表格须浅色');
+  assert.ok(css.includes('.stat-grid { display: grid; grid-template-columns: minmax(170px, 1fr) minmax(0, 1fr)'), '六维与附加属性须左右并排');
+  assert.ok(css.includes('.entry-stat-detail .statblock h3 { display: block;'), '展开后卡内须有独立标题');
   assert.ok(css.includes('.entry-table th { background: var(--panel-2)'), '叙述里的表格仍随深色主体');
   assert.ok(css.includes('.res-section { margin: 20px 0 30px; }') && css.includes('margin: 0 0 16px'), '区块标题须留白');
   assert.ok(css.includes('.res-entry h3 { margin: 0 0 10px'), '条目名与区块标题须分开');
 });
 
 // ---------- S2-28 多文件夹可靠入口 + 可见诊断 ----------
-check('S2-28：拖拽认不全时有「多选目录」兜底，选区直接显示认出几篇/跳过什么', () => {
+check('S2-28：多选目录已放弃并清干净，保留逐篇添加引导与可见诊断', () => {
   const html = readFileSync(join(ROOT, 'web/upload/resource/index.html'), 'utf8');
   const up = readFileSync(join(ROOT, 'web/assets/resource-upload-app.js'), 'utf8');
-  assert.ok(html.includes('id="multiDirBtn"') && html.includes('>多选目录<'), '须有四字「多选目录」按钮');
-  assert.ok(html.includes('如果只认出第一篇，就用下面的「多选目录」'), '页面须说明兜底用法');
-  assert.ok(up.includes('showDirectoryPicker({ multiple: true })'), '多选目录须走浏览器原生多选');
-  assert.ok(up.includes('async function walkHandle') && up.includes('for await (const child of handle.values())'), '须递归读完每个文件夹');
-  assert.ok(up.includes("if ($('multiDirBtn')) $('multiDirBtn').addEventListener('click', pickDirs);"), '按钮须绑事件');
-  assert.ok(up.includes('本次 ${files.length} 个候选文件'), '须把认出/跳过数量直接显示在页面上');
-  assert.ok(up.includes('Array.from(dt.files || [])'), '原拖拽兜底仍须保留');
+  assert.ok(!html.includes('multiDirBtn') && !html.includes('多选目录'), '不应再有多选目录入口');
+  assert.ok(!up.includes('showDirectoryPicker') && !up.includes('walkHandle'), '冗余代码须清干净');
+  assert.ok(html.includes('建议一次一篇逐篇加'), '页面须引导逐篇添加');
+  assert.ok(up.includes('本次 ${files.length} 个候选文件'), '认出/跳过数量诊断保留');
+  assert.ok(up.includes('Array.from(dt.files || [])'), '拖拽兜底仍须保留');
 });
 
 // ---------- 汇总 ----------
@@ -1861,7 +1863,7 @@ console.log(`\n=== 通过 ${results.length} 项断言 ===`);
 console.log(`
 沙盒已验：
   · 单元测试 npm test（契约 / 路径 / 依赖解析 / 单文件同名显式跳过 / 封面落条目根 / xmind 格式判定 / 成本闸门 / fail-closed / 一键熔断 / W2-b 更新模式唯一口径）
-  · 本冒烟 ${results.length} 项：三区输入 → 剥顶层 → R2 key 格局 → 单文件同名显式跳过 → 封面并入 → Worker return await 静态审计 → 上传页版式回归 → W2-b 勾选项 / schema / token / Worker 双侧校验 / D-01 断言分叉 → **W2-c ① 管理台受保护路由 / 全量列表 / 上架只改 status / 五列与按钮态 / 草稿预览壳 / 前台零改动** → **W2-c ② 下架只改 status / 卡片 -1 行为断言 / 上架下架互斥 / 预览与条目页新标签打开** → **W2-c ③ 删除手打 slug 确认 / 先清文件后删卡 / 失败可重试 / 删后同 slug 可再用 / 顶部静态校准模块 / 先对齐账本再写快照 / 不自动跑白名单 / R9 校准真删孤儿对象、不登记孤儿值 / R10 只翻 modules/ 前缀、前缀外不碰、本项目门槛 5GB** → **S2-15 后台四页互链与两条资源管理台路径 / S2-16 单篇文件夹封面关联 / S2-17 资源按钮态对齐 / S2-18 布尔字段中文化 / S2-19 画廊返回链接 / S2-20 固定图文分栏 / S2-21 人工校准与图片账本 / S2-22 日常语言提示 / S2-23 拖拽与多文件夹累加 / S2-24 主控台格式数据卡 / S2-25 校准快照保留 / S2-26 多文件夹兜底 / S2-27 浅色数据卡范式与条目留白 / S2-28 多选目录兜底与可见诊断** → 依赖逐项断言 → 两代 xmind 出图 → 成本闸门 → 反模式静态审计
+  · 本冒烟 ${results.length} 项：三区输入 → 剥顶层 → R2 key 格局 → 单文件同名显式跳过 → 封面并入 → Worker return await 静态审计 → 上传页版式回归 → W2-b 勾选项 / schema / token / Worker 双侧校验 / D-01 断言分叉 → **W2-c ① 管理台受保护路由 / 全量列表 / 上架只改 status / 五列与按钮态 / 草稿预览壳 / 前台零改动** → **W2-c ② 下架只改 status / 卡片 -1 行为断言 / 上架下架互斥 / 预览与条目页新标签打开** → **W2-c ③ 删除手打 slug 确认 / 先清文件后删卡 / 失败可重试 / 删后同 slug 可再用 / 顶部静态校准模块 / 先对齐账本再写快照 / 不自动跑白名单 / R9 校准真删孤儿对象、不登记孤儿值 / R10 只翻 modules/ 前缀、前缀外不碰、本项目门槛 5GB** → **S2-15 后台四页互链与两条资源管理台路径 / S2-16 单篇文件夹封面关联 / S2-17 资源按钮态对齐 / S2-18 布尔字段中文化 / S2-19 画廊返回链接 / S2-20 固定图文分栏 / S2-21 人工校准与图片账本 / S2-22 日常语言提示 / S2-23 拖拽与多文件夹累加 / S2-24 主控台格式数据卡 / S2-25 校准快照保留 / S2-26 多文件夹兜底 / S2-27 浅色数据卡范式与条目留白 / S2-28 放弃多选目录并保留诊断** → 依赖逐项断言 → 两代 xmind 出图 → 成本闸门 → 反模式静态审计
   · Worker TypeScript 类型检查、Worker bundle 体积、前端 vendor 产物语法
 
 只能真机 / 用户本地验（见档案 §0.6）：

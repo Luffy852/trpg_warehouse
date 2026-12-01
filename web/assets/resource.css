@@ -188,6 +188,10 @@ body[data-page^="resource"] { color-scheme: dark; }
 .abtable th, .abtable td { padding: 5px 8px; border: 1px solid var(--card-line); text-align: center; }
 .abtable th { background: var(--card-head); font-size: 11px; font-weight: 700; color: var(--card-muted); }
 .abtable td { color: var(--card-ink); }
+/* 主控台同款：左六维表、右附加属性，横向并排；窄屏才堆叠。 */
+.stat-grid { display: grid; grid-template-columns: minmax(170px, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.stat-grid .core--side { border: 0; margin: 0; padding: 0; font-size: 12px; line-height: 1.75; }
+@media (max-width: 700px) { .stat-grid { grid-template-columns: minmax(0, 1fr); } }
 .blk { margin: 12px 0 0; }
 .blk h4 {
   font-size: 12px; font-weight: 800; letter-spacing: .5px; color: var(--card-accent);
@@ -230,7 +234,7 @@ body[data-page^="resource"] { color-scheme: dark; }
 }
 .entry-stat-detail > summary {
   padding: 10px 14px; cursor: pointer; color: var(--card-accent);
-  font-size: 12.5px; font-weight: 800; list-style: none;
+  font-size: 14px; font-weight: 800; list-style: none;
 }
 .entry-stat-detail > summary::-webkit-details-marker { display: none; }
 .entry-stat-detail > summary::before { content: '▸ '; color: var(--card-accent); }
@@ -239,7 +243,8 @@ body[data-page^="resource"] { color-scheme: dark; }
 .entry-stat-detail .statblock {
   border: 0; margin: 0; padding: 12px 14px; background: transparent; box-shadow: none;
 }
-.entry-stat-detail .statblock h3 { display: none; }
+/* 展开后是一张独立的小卡片：卡内保留名字，折叠时由 summary 显示同一名字。 */
+.entry-stat-detail .statblock h3 { display: block; margin-bottom: 4px; }
 
 /* ===== 详情页两列：左文字整列，右图片位（有图放图，无图留空）===== */
 /* 右列固定宽度，图片按 contain 缩进自己的格子，不参与正文宽度计算。 */

@@ -243,7 +243,7 @@ function fieldValueHtml(v) {
   return escapeHtml(valueText(v));
 }
 
-// 生物数据卡：核心数值 + 六维属性表 + 特质/动作/反应分区（主控台 statblock 标准格式）。
+// 生物数据卡：与备团主控台怪物图鉴同版式——核心数值行 → 左侧六维表 / 右侧附加属性 → 特质动作分区。
 function statBlockHtml(entry, cardText = '') {
   const f = entry.fields || {};
   const corePairs = ['size_type', 'armor_class', 'initiative', 'hit_points', 'speed', 'challenge_rating']
@@ -251,14 +251,19 @@ function statBlockHtml(entry, cardText = '') {
     .map((k) => `<b>${escapeHtml(fieldLabel(k))}</b> ${fieldValueHtml(f[k])}`)
     .join('　');
   const abRows = f.abilities != null ? abilityRows(f.abilities) : [];
+  // 主控台口径：数值与调整同格显示「14 (+2)」，豁免单独一列。
   const abTable = abRows.length
-    ? `<table class="abtable"><thead><tr><th>属性</th><th>数值</th><th>调整</th><th>豁免</th></tr></thead><tbody>${abRows.map((a) =>
-        `<tr><td>${escapeHtml(a.label)}</td><td>${escapeHtml(String(a.score))}</td><td>${escapeHtml(String(a.mod))}</td><td>${escapeHtml(String(a.save))}</td></tr>`).join('')}</tbody></table>`
+    ? `<table class="abtable"><thead><tr><th>属性</th><th>数值(调整)</th><th>豁免</th></tr></thead><tbody>${abRows.map((a) =>
+        `<tr><td>${escapeHtml(a.label)}</td><td>${escapeHtml(String(a.score))} (${escapeHtml(String(a.mod))})</td><td>${escapeHtml(String(a.save))}</td></tr>`).join('')}</tbody></table>`
     : '';
   const detailKeys = ['skills', 'saving_throws', 'resistances', 'immunities', 'senses', 'languages', 'gear', 'equipment', 'xp', 'proficiency_bonus', 'damage_immunities', 'damage_resistances', 'condition_immunities', 'spellcasting'];
   const detailPairs = detailKeys
     .filter((k) => f[k] != null)
     .map((k) => `<div class="core-row"><b>${escapeHtml(fieldLabel(k))}：</b>${fieldValueHtml(f[k])}</div>`).join('');
+  // 六维表与附加属性左右并排（主控台同款）；没有六维时附加属性独占一行。
+  const statGrid = abTable
+    ? `<div class="stat-grid"><div>${abTable}</div>${detailPairs ? `<div class="core core--side">${detailPairs}</div>` : ''}</div>`
+    : (detailPairs ? `<div class="core">${detailPairs}</div>` : '');
   const fieldSections = ['traits', 'actions', 'bonus_actions', 'bonus', 'reactions', 'legendary_actions']
     .filter((k) => (Array.isArray(f[k]) && f[k].length) || (typeof f[k] === 'string' && f[k].trim()))
     .map((k) => `<div class="blk"><h4>${escapeHtml(fieldLabel(k))}</h4>${typeof f[k] === 'string' ? mdHtml(f[k]) : fieldValueHtml(f[k])}</div>`).join('');
@@ -268,8 +273,7 @@ function statBlockHtml(entry, cardText = '') {
     <h3>${escapeHtml(entry.name_zh || entry.name_en || '')}</h3>
     <div class="meta">${escapeHtml([entry.name_en, entry.type].filter(Boolean).join(' · '))}</div>
     <div class="core">${corePairs}</div>
-    ${abTable}
-    ${detailPairs ? `<div class="core">${detailPairs}</div>` : ''}
+    ${statGrid}
     ${sections}
   </div>`;
 }
@@ -388,7 +392,7 @@ function renderDetail(payload) {
     const flavor = e.flavor ? `<blockquote class="entry-flavor">${mdHtml(e.flavor)}</blockquote>` : '';
     const narrative = split.narrative ? `<div class="entry-text">${mdHtml(split.narrative)}</div>` : '';
     const card = hasDataCard
-      ? `<details class="entry-stat-detail"><summary>数据卡与动作（点开查看）</summary>${statBlockHtml(e, split.card)}</details>`
+      ? `<details class="entry-stat-detail"><summary>${escapeHtml(name)}</summary>${statBlockHtml(e, split.card)}</details>`
       : (split.card ? `<div class="entry-text">${mdHtml(split.card)}</div>` : '');
     return `<article class="res-entry"><h3>${escapeHtml(name)}</h3>${flavor}${narrative}${card}</article>`;
   }).join('');
