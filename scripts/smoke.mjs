@@ -1610,16 +1610,16 @@ check('S2-10：/upload/ 受保护壳可读 draft，浏览端仍只渲染 publish
 });
 
 // ---------- S2-12 数据块结构化渲染 ----------
-check('S2-12：fields 渲染为数据卡（NPC 六维 + 通用字段表）；译文 Markdown 表格正确渲染', () => {
+check('S2-12：fields 渲染为数据卡（仅真实 statblock）；译文 Markdown 表格正确渲染', () => {
   const app = readFileSync(join(ROOT, 'web/assets/resource-app.js'), 'utf8');
-  for (const fn of ['statBlockHtml', 'fieldsHtml', 'fieldValueHtml', 'fieldLabel']) {
+  for (const fn of ['statBlockHtml', 'fieldValueHtml', 'fieldLabel']) {
     assert.ok(app.includes(`function ${fn}`), `缺渲染函数：${fn}`);
   }
-  assert.ok(app.includes("entry.kind === 'creature' || f.abilities"), '生物须走数据卡分支');
+  assert.ok(app.includes("e.kind === 'creature' || !!split.card"), '仅生物或源文真实 statblock 走数据卡分支');
   assert.ok(app.includes('ABILITY_LABEL'), '须有六维中文标签映射');
   assert.ok(app.includes("['str', 'dex', 'con', 'int', 'wis', 'cha']"), '六维顺序须完整');
   assert.ok(app.includes('isSep') && app.includes('entry-table'), '译文 Markdown 表格须渲染');
-  assert.ok(app.includes('${dataFields}'), '详情页须挂载数据卡区块');
+  assert.ok(app.includes('statBlockHtml(e, split.card)'), '数据卡须挂在条目下');
   assert.ok(app.includes('entry-stat-detail') && app.includes('splitCardText'), '生物数据卡须默认折叠、原文正文只留叙述');
   const css = readFileSync(join(ROOT, 'web/assets/resource.css'), 'utf8');
   for (const cls of ['.statblock', '.abtable', '.field-table', '.entry-table']) {
@@ -1801,7 +1801,7 @@ check('S2-24：标题→叙述→可折叠数据卡，六维/动作/反应按主
   assert.ok(app.includes('<summary>${escapeHtml(name)}</summary>'), '折叠标题须显示条目名，不是技术说明');
   assert.ok(app.includes('<th>数值(调整)</th>') && app.includes('(${escapeHtml(String(a.mod))})</td>'), '六维须数值与调整同格、豁免单列');
   assert.ok(app.includes('class="stat-grid"') && app.includes('core core--side'), '六维表与附加属性须左右并排');
-  assert.ok(app.includes("e.kind !== 'creature'"), '生物不得再重复输出独立数据卡区块');
+  assert.ok(!app.includes("e.kind !== 'creature'"), '生物不得再重复输出独立数据卡区块');
   assert.ok(app.includes("bonus_actions: '附赠动作'") && app.includes("gear: '装备'"), '缺主控台同名字段');
   assert.ok(app.includes("['traits', 'actions', 'bonus_actions', 'bonus', 'reactions', 'legendary_actions']"), '分区须含附赠/传奇动作');
   assert.ok(css.includes('.entry-stat-detail') && css.includes('.statblock .core-row'), '缺折叠与核心行样式');
@@ -1889,12 +1889,26 @@ check('S2-31：资源清单按 id 升序；S1 首页入口卡位于 DND 标题�
   assert.ok(vendor.includes('href="/resource"'), '首页 vendor 须重出');
 });
 
+// ---------- S2-32 来源只显示版权方 + 非 statblock 条目不生成字段数据卡 ----------
+check('S2-32：详情页只展示版权方；只有怪物/NPC 或源文确有数据卡的条目才渲染数据卡', () => {
+  const app = readFileSync(join(ROOT, 'web/assets/resource-app.js'), 'utf8');
+  const vendor = readFileSync(join(ROOT, 'web/vendor/resource.js'), 'utf8');
+  assert.ok(app.includes('版权方：'), '来源行须改为版权方');
+  assert.ok(!app.includes('sourceLine') && !app.includes('src.file'), '不得再拼接具体来源文件名');
+  assert.ok(!app.includes('来源：'), '条目页不得再出现旧的来源行');
+  assert.ok(!app.includes('fieldsHtml') && !app.includes('数据卡 / 属性'), '删除非 statblock 条目的通用字段数据表');
+  assert.ok(app.includes("const hasDataCard = (e.kind === 'creature' || !!split.card) && !!e.fields && Object.keys(e.fields).length > 0"), '仅怪物/NPC 或源文真实 statblock 渲染数据卡');
+  // esbuild 会把中文转成 \uXXXX，先解码再断言，避免只验到转义形态。
+  const vendorText = vendor.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+  assert.ok(vendorText.includes('版权方：') && !vendorText.includes('数据卡 / 属性'), 'vendor 须同步重出');
+});
+
 // ---------- 汇总 ----------
 console.log(`\n=== 通过 ${results.length} 项断言 ===`);
 console.log(`
 沙盒已验：
   · 单元测试 npm test（契约 / 路径 / 依赖解析 / 单文件同名显式跳过 / 封面落条目根 / xmind 格式判定 / 成本闸门 / fail-closed / 一键熔断 / W2-b 更新模式唯一口径）
-  · 本冒烟 ${results.length} 项：三区输入 → 剥顶层 → R2 key 格局 → 单文件同名显式跳过 → 封面并入 → Worker return await 静态审计 → 上传页版式回归 → W2-b 勾选项 / schema / token / Worker 双侧校验 / D-01 断言分叉 → **W2-c ① 管理台受保护路由 / 全量列表 / 上架只改 status / 五列与按钮态 / 草稿预览壳 / 前台零改动** → **W2-c ② 下架只改 status / 卡片 -1 行为断言 / 上架下架互斥 / 预览与条目页新标签打开** → **W2-c ③ 删除手打 slug 确认 / 先清文件后删卡 / 失败可重试 / 删后同 slug 可再用 / 顶部静态校准模块 / 先对齐账本再写快照 / 不自动跑白名单 / R9 校准真删孤儿对象、不登记孤儿值 / R10 只翻 modules/ 前缀、前缀外不碰、本项目门槛 5GB** → **S2-15 后台四页互链与两条资源管理台路径 / S2-16 单篇文件夹封面关联 / S2-17 资源按钮态对齐 / S2-18 布尔字段中文化 / S2-19 画廊返回链接 / S2-20 固定图文分栏 / S2-21 人工校准与图片账本 / S2-22 日常语言提示 / S2-23 拖拽与多文件夹累加 / S2-24 主控台格式数据卡 / S2-25 校准快照保留 / S2-26 多文件夹兜底 / S2-27 浅色数据卡范式与条目留白 / S2-28 放弃多选目录并保留诊断 / S2-30 字段归位与动作名加粗 / S2-31 id 升序与首页入口卡位置** → 依赖逐项断言 → 两代 xmind 出图 → 成本闸门 → 反模式静态审计
+  · 本冒烟 ${results.length} 项：三区输入 → 剥顶层 → R2 key 格局 → 单文件同名显式跳过 → 封面并入 → Worker return await 静态审计 → 上传页版式回归 → W2-b 勾选项 / schema / token / Worker 双侧校验 / D-01 断言分叉 → **W2-c ① 管理台受保护路由 / 全量列表 / 上架只改 status / 五列与按钮态 / 草稿预览壳 / 前台零改动** → **W2-c ② 下架只改 status / 卡片 -1 行为断言 / 上架下架互斥 / 预览与条目页新标签打开** → **W2-c ③ 删除手打 slug 确认 / 先清文件后删卡 / 失败可重试 / 删后同 slug 可再用 / 顶部静态校准模块 / 先对齐账本再写快照 / 不自动跑白名单 / R9 校准真删孤儿对象、不登记孤儿值 / R10 只翻 modules/ 前缀、前缀外不碰、本项目门槛 5GB** → **S2-15 后台四页互链与两条资源管理台路径 / S2-16 单篇文件夹封面关联 / S2-17 资源按钮态对齐 / S2-18 布尔字段中文化 / S2-19 画廊返回链接 / S2-20 固定图文分栏 / S2-21 人工校准与图片账本 / S2-22 日常语言提示 / S2-23 拖拽与多文件夹累加 / S2-24 主控台格式数据卡 / S2-25 校准快照保留 / S2-26 多文件夹兜底 / S2-27 浅色数据卡范式与条目留白 / S2-28 放弃多选目录并保留诊断 / S2-30 字段归位与动作名加粗 / S2-31 id 升序与首页入口卡位置 / S2-32 版权方展示与数据卡准入** → 依赖逐项断言 → 两代 xmind 出图 → 成本闸门 → 反模式静态审计
   · Worker TypeScript 类型检查、Worker bundle 体积、前端 vendor 产物语法
 
 只能真机 / 用户本地验（见档案 §0.6）：

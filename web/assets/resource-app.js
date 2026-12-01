@@ -298,16 +298,6 @@ function statBlockHtml(entry, cardText = '') {
   </div>`;
 }
 
-// 通用字段表：其余条目的 fields 渲染成「字段 | 值」表（主控台 .core 紧凑风格）。
-function fieldsHtml(entry) {
-  const f = entry.fields || {};
-  const keys = Object.keys(f);
-  if (!keys.length) return '';
-  if (entry.kind === 'creature' || f.abilities) return statBlockHtml(entry);
-  const rows = keys.map((k) => `<tr><th>${escapeHtml(fieldLabel(k))}</th><td>${fieldValueHtml(f[k])}</td></tr>`).join('');
-  return `<div class="statblock statblock--fields"><h3>属性数据</h3><table class="field-table"><tbody>${rows}</tbody></table></div>`;
-}
-
 function rowHtml(row) {
   const roll = row.roll ?? row.roll_min ?? '';
   const label = row.label != null ? row.label : (row.text != null ? row.text : '');
@@ -406,8 +396,10 @@ function renderDetail(payload) {
   const badge = GROUP_CLASS[meta.group] || '';
   const entriesHtml = (data.entries || []).map((e) => {
     const name = e.name_zh || e.name_en || e.id;
-    const hasDataCard = e.kind === 'creature' && e.fields && Object.keys(e.fields).length;
     const split = splitCardText(e.text || '');
+    // 有数据卡才渲染：怪物/NPC，或源文里确有 statblock（体型与类型 / 属性行 / 特质动作分区）。
+    // 普通条目的原始 fields（materials、build_check 等中英混杂键）只留在 JSON 里，不再生成「属性数据」表。
+    const hasDataCard = (e.kind === 'creature' || !!split.card) && !!e.fields && Object.keys(e.fields).length > 0;
     // 层级按你的口径：标题 → 风味与叙述 → 可折叠数据卡（含六维/特质/动作/反应）。
     const flavor = e.flavor ? `<blockquote class="entry-flavor">${mdHtml(e.flavor)}</blockquote>` : '';
     const narrative = split.narrative ? `<div class="entry-text">${mdHtml(split.narrative)}</div>` : '';
@@ -416,13 +408,11 @@ function renderDetail(payload) {
       : (split.card ? `<div class="entry-text">${mdHtml(split.card)}</div>` : '');
     return `<article class="res-entry"><h3>${escapeHtml(name)}</h3>${flavor}${narrative}${card}</article>`;
   }).join('');
-  // 生物的数据卡已内联在各自条目下；其余字段仍用独立的「数据卡 / 属性」区块。
-  const dataFields = (data.entries || []).filter((e) => e.kind !== 'creature').map(fieldsHtml).filter(Boolean).join('');
   const tables = Array.isArray(data.tables) ? data.tables : [];
   // tables[].id 是深链唯一键（trigger 会重复，不能当键）。
   const tablesHtml = tables.map(tableHtml).join('');
-  const src = data.source || {};
-  const sourceLine = [src.publisher, src.file].filter(Boolean).join(' · ');
+  // 条目页只展示版权方；来源文件名属于源档案信息，不在这里列出。
+  const publisher = data.source && data.source.publisher ? String(data.source.publisher).trim() : '';
   const draftNotice = ADMIN && meta.status !== 'published'
     ? `<div class="res-draft-notice">这还是草稿，公开页面暂时看不到。确认内容没问题后，去资源管理台上架。</div>`
     : '';
@@ -452,11 +442,10 @@ function renderDetail(payload) {
             <h2>${escapeHtml(meta.title_zh || meta.title_en)}</h2>
             <p class="meta">${escapeHtml(meta.group || '')}${meta.volume > 1 ? ` · 第 ${meta.volume} 卷` : ''}${meta.category ? ` · ${escapeHtml(meta.category)}` : ''}</p>
             <p class="summary">${escapeHtml(meta.summary || '')}</p>
-            ${sourceLine ? `<p class="meta">来源：${escapeHtml(sourceLine)}</p>` : ''}
+            ${publisher ? `<p class="meta">版权方：${escapeHtml(publisher)}</p>` : ''}
           </div>
         </div>
         ${entriesHtml ? `<section class="res-section"><h2>条目</h2>${entriesHtml}</section>` : ''}
-        ${dataFields ? `<section class="res-section"><h2>数据卡 / 属性</h2>${dataFields}</section>` : ''}
         ${tablesHtml ? `<section class="res-section"><h2>随机表 / 速查表</h2>${tablesHtml}</section>` : ''}
         <div class="notice">本站为公开只读索引。中文译文为<strong>非官方粉丝翻译，禁止商用</strong>；原译者声明与第三方物料声明随原文完整保留。${meta.copyright ? `<br>${escapeHtml(meta.copyright)}` : ''}</div>
       </div>
