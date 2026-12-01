@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>上传辅助资源 · TRPG 模组库</title>
+<link rel="stylesheet" href="/assets/site.css">
+<style>
+.file-list { max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 10px; }
+.file-row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.file-row:last-child { border-bottom: 0; }
+.file-row span { color: var(--muted); white-space: nowrap; }
+.row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.log { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 12px; max-height: 200px; overflow: auto; white-space: pre-wrap; }
+</style>
+</head>
+<body data-page="resource-upload">
+<header class="site-header">
+  <div class="site-header__inner">
+    <div class="brand"><h1>上传辅助资源</h1><span><a href="/">← 浏览端首页</a> · <a href="/upload/">模组上传页 →</a> · <a href="/upload/resource/admin.html">资源管理台 →</a></span></div>
+    <p class="disclaimer">这里只给你自己维护资料用；公开页面只能看，不能改。</p>
+  </div>
+</header>
+<main>
+  <section class="section">
+    <h2>① 选择上传件</h2>
+    <p class="hint">把译稿源里的条目文件夹放进来就行，可以一次放多篇，也可以只放一篇。程序会自己认出条目文件、封面和配图；草稿底稿会自动跳过。已经上架的条目状态会保留。</p>
+    <div class="field">
+      <label for="resDir">条目目录（entries/ 或其中若干篇，含 assets/）</label>
+      <input id="resDir" type="file" webkitdirectory directory multiple>
+    </div>
+    <p id="selInfo" class="hint">尚未选择。</p>
+    <div id="selList" class="file-list"></div>
+  </section>
+
+  <section class="section">
+    <h2>② 上传</h2>
+    <p class="hint">点开始上传后，页面会分批传完再自动整理目录。以前上传过的条目保持不变，新上传的条目先放草稿；封面和配图传了才显示。整理完去资源管理台确认，再上架给公开页面。</p>
+    <div class="row">
+      <button id="uploadBtn" type="button" disabled>开始上传</button>
+      <button id="clearBtn" type="button" disabled>清空选择</button>
+    </div>
+    <progress id="progress" value="0" max="1" style="width:100%;margin-top:12px"></progress>
+    <p id="statusLine" class="hint">等待选择文件。</p>
+    <pre id="log" class="log"></pre>
+  </section>
+</main>
+<script type="module" src="/vendor/resource-upload.js"></script>
+</body>
+</html>

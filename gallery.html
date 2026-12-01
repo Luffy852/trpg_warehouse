@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>美术资源 · TRPG 辅助资源库</title>
+<link rel="stylesheet" href="/assets/site.css">
+<style>
+.gal-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.gal-head h2 { margin: 0; font-size: 20px; color: var(--accent-soft); }
+.gal-head span { color: var(--muted); font-size: 13px; }
+.gal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.gal-card {
+  padding: 0; margin: 0; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel); overflow: hidden; cursor: zoom-in; aspect-ratio: 1;
+}
+.gal-card:hover { border-color: var(--accent); }
+.gal-card img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.lightbox {
+  display: none; position: fixed; inset: 0; z-index: 50; background: rgba(8, 6, 4, .92);
+  align-items: center; justify-content: center; flex-direction: column; gap: 12px; padding: 24px;
+}
+.lightbox.on { display: flex; }
+.lightbox img { max-width: 92vw; max-height: 82vh; object-fit: contain; border-radius: 8px; }
+.lightbox__cap { color: var(--muted); font-size: 13px; }
+.lightbox__close {
+  position: absolute; top: 18px; right: 22px; width: 36px; height: 36px; line-height: 1;
+  border: 1px solid var(--line-2, var(--line)); background: var(--panel); color: var(--ink);
+  border-radius: 8px; cursor: pointer; font-size: 20px;
+}
+</style>
+</head>
+<body data-page="resource-gallery">
+<header class="site-header">
+  <div class="site-header__inner">
+    <div class="brand"><h1>美术资源</h1><span><a id="backLink" href="/resource">← 返回条目页</a></span></div>
+    <p class="disclaimer">非官方翻译，仅供个人跑团娱乐，禁止商用。点图片可以放大看。</p>
+  </div>
+</header>
+<main id="app">
+  <div class="gal-head"><h2 id="galleryTitle">正在载入…</h2><span id="galleryCount"></span></div>
+  <div id="galleryGrid" class="gal-grid"></div>
+</main>
+<div id="lightbox" class="lightbox" role="dialog" aria-label="美术大图">
+  <button id="lightboxClose" class="lightbox__close" type="button" aria-label="关闭">×</button>
+  <img id="lightboxImg" alt="美术大图">
+  <div id="lightboxCap" class="lightbox__cap"></div>
+</div>
+<footer class="site-footer">公开只读 · 美术素材仅供个人跑团娱乐，禁止商用。</footer>
+<script type="module" src="/vendor/resource-gallery.js"></script>
+</body>
+</html>
