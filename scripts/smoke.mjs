@@ -1913,12 +1913,25 @@ check('S2-33：译文被压成「标题：正文」的行首小标签补回加�
   assert.ok(css.includes('.entry-text strong { color: var(--accent-soft); font-weight: 700; }'), '补粗后须走金色强调色');
 });
 
+// ---------- S2-36 上传 503：小批次 + 平台错误码 + 自动退避重试 ----------
+check('S2-36：上传批次压到 256KB；平台裸 503 可读出 Cloudflare 错误码并自动退避重试', () => {
+  const app = readFileSync(join(ROOT, 'web/assets/resource-upload-app.js'), 'utf8');
+  const vendor = readFileSync(join(ROOT, 'web/vendor/resource-upload.js'), 'utf8');
+  assert.ok(/const BATCH_BYTES = 256 \* 1024;/.test(app), '单批上限须为 256KB（Workers Free 每请求仅 10ms CPU）');
+  assert.ok(app.includes('async function postUpload(objects, onRetry)'), '上传须支持重试回调');
+  assert.ok(app.includes("text.match(/Error\\s*(\\d{3,5})/i)"), '须从平台错误页提取 Cloudflare 错误码');
+  assert.ok(app.includes('const platform503 = res.status === 503 && !data.code'), '只重试平台裸 503，不重试业务 503');
+  assert.ok(app.includes('setTimeout(r, (attempt + 1) * 1500)'), '平台 503 须退避重试');
+  assert.ok(app.includes('cloudflare_error: cfCode'), '错误回执须带上平台错误码供诊断');
+  assert.ok(/256\s*\*\s*1024/.test(vendor) && vendor.includes('cloudflare_error') && vendor.includes('1500'), 'vendor 须同步重出');
+});
+
 // ---------- 汇总 ----------
 console.log(`\n=== 通过 ${results.length} 项断言 ===`);
 console.log(`
 沙盒已验：
   · 单元测试 npm test（契约 / 路径 / 依赖解析 / 单文件同名显式跳过 / 封面落条目根 / xmind 格式判定 / 成本闸门 / fail-closed / 一键熔断 / W2-b 更新模式唯一口径）
-  · 本冒烟 ${results.length} 项：三区输入 → 剥顶层 → R2 key 格局 → 单文件同名显式跳过 → 封面并入 → Worker return await 静态审计 → 上传页版式回归 → W2-b 勾选项 / schema / token / Worker 双侧校验 / D-01 断言分叉 → **W2-c ① 管理台受保护路由 / 全量列表 / 上架只改 status / 五列与按钮态 / 草稿预览壳 / 前台零改动** → **W2-c ② 下架只改 status / 卡片 -1 行为断言 / 上架下架互斥 / 预览与条目页新标签打开** → **W2-c ③ 删除手打 slug 确认 / 先清文件后删卡 / 失败可重试 / 删后同 slug 可再用 / 顶部静态校准模块 / 先对齐账本再写快照 / 不自动跑白名单 / R9 校准真删孤儿对象、不登记孤儿值 / R10 只翻 modules/ 前缀、前缀外不碰、本项目门槛 5GB** → **S2-15 后台四页互链与两条资源管理台路径 / S2-16 单篇文件夹封面关联 / S2-17 资源按钮态对齐 / S2-18 布尔字段中文化 / S2-19 画廊返回链接 / S2-20 固定图文分栏 / S2-21 人工校准与图片账本 / S2-22 日常语言提示 / S2-23 拖拽与多文件夹累加 / S2-24 主控台格式数据卡 / S2-25 校准快照保留 / S2-26 多文件夹兜底 / S2-27 浅色数据卡范式与条目留白 / S2-28 放弃多选目录并保留诊断 / S2-30 字段归位与动作名加粗 / S2-31 id 升序与首页入口卡位置 / S2-32 版权方展示与数据卡准入 / S2-33 行首小标题补粗** → 依赖逐项断言 → 两代 xmind 出图 → 成本闸门 → 反模式静态审计
+  · 本冒烟 ${results.length} 项：三区输入 → 剥顶层 → R2 key 格局 → 单文件同名显式跳过 → 封面并入 → Worker return await 静态审计 → 上传页版式回归 → W2-b 勾选项 / schema / token / Worker 双侧校验 / D-01 断言分叉 → **W2-c ① 管理台受保护路由 / 全量列表 / 上架只改 status / 五列与按钮态 / 草稿预览壳 / 前台零改动** → **W2-c ② 下架只改 status / 卡片 -1 行为断言 / 上架下架互斥 / 预览与条目页新标签打开** → **W2-c ③ 删除手打 slug 确认 / 先清文件后删卡 / 失败可重试 / 删后同 slug 可再用 / 顶部静态校准模块 / 先对齐账本再写快照 / 不自动跑白名单 / R9 校准真删孤儿对象、不登记孤儿值 / R10 只翻 modules/ 前缀、前缀外不碰、本项目门槛 5GB** → **S2-15 后台四页互链与两条资源管理台路径 / S2-16 单篇文件夹封面关联 / S2-17 资源按钮态对齐 / S2-18 布尔字段中文化 / S2-19 画廊返回链接 / S2-20 固定图文分栏 / S2-21 人工校准与图片账本 / S2-22 日常语言提示 / S2-23 拖拽与多文件夹累加 / S2-24 主控台格式数据卡 / S2-25 校准快照保留 / S2-26 多文件夹兜底 / S2-27 浅色数据卡范式与条目留白 / S2-28 放弃多选目录并保留诊断 / S2-30 字段归位与动作名加粗 / S2-31 id 升序与首页入口卡位置 / S2-32 版权方展示与数据卡准入 / S2-33 行首小标题补粗 / S2-36 上传 503 小批次与自动重试** → 依赖逐项断言 → 两代 xmind 出图 → 成本闸门 → 反模式静态审计
   · Worker TypeScript 类型检查、Worker bundle 体积、前端 vendor 产物语法
 
 只能真机 / 用户本地验（见档案 §0.6）：

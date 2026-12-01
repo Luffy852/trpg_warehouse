@@ -7,7 +7,9 @@
 import { escapeHtml } from '../../shared/web-utils.js';
 
 const $ = (id) => document.getElementById(id);
-const BATCH_BYTES = 4 * 1024 * 1024; // 单批原始字节上限；base64 后约 5.3MB
+// 单批原始字节上限。Workers Free 每请求只有 10ms CPU，4MB 批次的 base64 解码 +
+// JSON.parse 实测 50ms+，会被平台以 503（Error 1102）掐掉；256KB 批次约 3~5ms。
+const BATCH_BYTES = 256 * 1024;
 const SYSTEM_DIR = { 'dnd-5e': 'dnd', dnd: 'dnd', coc: 'coc', dh: 'dh', fu: 'fu', other: 'other' };
 const GROUPS = ['装备与道具', '消耗品', '状态与效应', 'NPC与伙伴', '机制与随机表'];
 
@@ -365,20 +367,35 @@ function batches(items) {
   return out;
 }
 
-async function postUpload(objects) {
-  const res = await fetch('/api/resource/upload', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ objects }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data.ok) {
-    const err = new Error(data.error || `HTTP ${res.status}`);
-    err.code = data.code;
-    err.detail = data;
-    throw err;
+async function postUpload(objects, onRetry) {
+  const body = JSON.stringify({ objects });
+  let last;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const res = await fetch('/api/resource/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+    });
+    // 先按文本读：平台层 503 返回的是 Cloudflare 错误页，不是 JSON。
+    const text = await res.text().catch(() => '');
+    let data = {};
+    try { data = JSON.parse(text); } catch { /* 非 JSON，保留原文用于提取错误码 */ }
+    if (res.ok && data.ok) return data;
+
+    const cfCode = (text.match(/Error\s*(\d{3,5})/i) || [])[1];
+    // 项目自己的 503 都带业务 code（熔断 / 清单不可信），重试无用；
+    // 只有平台裸 503（CPU/内存超限、运行时暂时不可用）才退避重试。
+    const platform503 = res.status === 503 && !data.code;
+    const code = data.code || cfCode || `HTTP_${res.status}`;
+    last = Object.assign(
+      new Error(data.error || (platform503 ? '平台繁忙，稍后自动重试仍失败' : `HTTP ${res.status}`)),
+      { code, detail: Object.assign({}, data, cfCode ? { cloudflare_error: cfCode } : {}) },
+    );
+    if (!platform503 || attempt === 2) throw last;
+    if (onRetry) onRetry(attempt + 1, code);
+    await new Promise((r) => setTimeout(r, (attempt + 1) * 1500));
   }
-  return data;
+  throw last;
 }
 
 $('uploadBtn').addEventListener('click', async () => {
@@ -410,7 +427,9 @@ $('uploadBtn').addEventListener('click', async () => {
           objects.push({ key: it.key, data: await toBase64(it.file) });
         }
       }
-      const result = await postUpload(objects);
+      const result = await postUpload(objects, (n, code) => {
+        log(`第 ${n + 1} 次尝试：平台返回 ${code}，稍等后自动重试…`);
+      });
       written += result.written || 0;
       log(`批次 ${i + 1}/${bs.length}：写入 ${result.written} 个对象${result.manifestMode ? `（清单：${result.manifestMode}）` : ''}`);
       $('progress').value = i + 1;
