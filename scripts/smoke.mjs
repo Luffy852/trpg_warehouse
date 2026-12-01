@@ -1565,7 +1565,8 @@ check('S2-7：清单从 JSON 自动生成、管理台无封面列、Worker 预�
 check('S2-8：详情页把译文里的 ###/**粗体**/- 列表渲染为 HTML，不裸显 Markdown', () => {
   const app = readFileSync(join(ROOT, 'web/assets/resource-app.js'), 'utf8');
   assert.ok(app.includes('function mdHtml('), '缺轻量 Markdown 渲染函数');
-  assert.ok(app.includes('mdHtml(e.text)') && app.includes('mdHtml(e.flavor)'), 'text 与 flavor 均须走 mdHtml');
+  assert.ok(app.includes('mdHtml(split.narrative)') && app.includes('mdHtml(e.flavor)'), '叙述与风味均须走 mdHtml');
+  assert.ok(app.includes('mdHtml(split.card)') || app.includes('mdHtml(g.body.join'), '拆出的数据卡正文也须走 mdHtml');
   assert.ok(app.includes('escapeHtml(String(text'), '须先转义再替换标记，防注入');
   assert.ok(app.includes('<strong>$1</strong>') && app.includes('<ul class="entry-list">'), '缺粗体/列表渲染');
   const css = readFileSync(join(ROOT, 'web/assets/resource.css'), 'utf8');
@@ -1617,7 +1618,7 @@ check('S2-12：fields 渲染为数据卡（NPC 六维 + 通用字段表）；译
   assert.ok(app.includes("['str', 'dex', 'con', 'int', 'wis', 'cha']"), '六维顺序须完整');
   assert.ok(app.includes('isSep') && app.includes('entry-table'), '译文 Markdown 表格须渲染');
   assert.ok(app.includes('${dataFields}'), '详情页须挂载数据卡区块');
-  assert.ok(app.includes('entry-source-detail') && app.includes('hasDataCard'), '生物原文数据卡须折叠避免重复');
+  assert.ok(app.includes('entry-stat-detail') && app.includes('splitCardText'), '生物数据卡须默认折叠、原文正文只留叙述');
   const css = readFileSync(join(ROOT, 'web/assets/resource.css'), 'utf8');
   for (const cls of ['.statblock', '.abtable', '.field-table', '.entry-table']) {
     assert.ok(css.includes(cls), `缺样式：${cls}`);
@@ -1787,12 +1788,53 @@ check('S2-23：上传页支持拖入多个文件夹，并可多次累加选择',
   assert.ok(up.includes('rawFiles = [];'), '清空按钮须清原始文件列表');
 });
 
+// ---------- S2-24 生物数据卡对齐主控台怪物图鉴 ----------
+check('S2-24：标题→叙述→可折叠数据卡，六维/动作/反应按主控台格式呈现', () => {
+  const app = readFileSync(join(ROOT, 'web/assets/resource-app.js'), 'utf8');
+  const css = readFileSync(join(ROOT, 'web/assets/resource.css'), 'utf8');
+  assert.ok(app.includes('function splitCardText(text)'), '叙述与数据卡正文须切开');
+  assert.ok(app.includes('function cardSectionHtml(text)'), '特质/动作/反应须分块');
+  assert.ok(app.includes('function abilityRows(v)'), '六维须还原为属性表');
+  assert.ok(app.includes('<details class="entry-stat-detail">'), '数据卡须默认折叠');
+  assert.ok(app.includes('数据卡与动作（点开查看）'), '折叠入口须是日常说法');
+  assert.ok(app.includes("e.kind !== 'creature'"), '生物不得再重复输出独立数据卡区块');
+  assert.ok(app.includes("bonus_actions: '附赠动作'") && app.includes("gear: '装备'"), '缺主控台同名字段');
+  assert.ok(app.includes("['traits', 'actions', 'bonus_actions', 'bonus', 'reactions', 'legendary_actions']"), '分区须含附赠/传奇动作');
+  assert.ok(css.includes('.entry-stat-detail') && css.includes('.statblock .core-row'), '缺折叠与核心行样式');
+});
+
+// ---------- S2-25 校准快照不随上传丢失 ----------
+check('S2-25：重新上传条目不清空「上次校准」快照', () => {
+  const up = readFileSync(join(ROOT, 'web/assets/resource-upload-app.js'), 'utf8');
+  const worker = readFileSync(join(ROOT, 'worker/src/index.ts'), 'utf8');
+  assert.ok(up.includes('if (online.calibration) manifest.calibration = online.calibration;'), '前端重建清单须带旧快照');
+  assert.ok(up.includes('return data.manifest && Array.isArray(data.manifest.entries) ? data.manifest'), '须读整份线上清单');
+  assert.ok(worker.includes('!resourceStorageSnapshot(parsed) && resourceStorageSnapshot(current.manifest)'), '服务端须兜底保留快照');
+  const uploadFn = worker.slice(
+    worker.indexOf('async function handleResourceUpload'),
+    worker.indexOf('async function handleResourceStatus'),
+  );
+  const iInject = uploadFn.indexOf('parsed.calibration = current.manifest.calibration');
+  const iPush = uploadFn.indexOf('prepared.push({ key, bytes: payload })');
+  assert.ok(iInject > 0 && iPush > iInject, '快照须在对象入列前注入，写后读回才一致');
+});
+
+// ---------- S2-26 一次拖多个文件夹全部加入 ----------
+check('S2-26：拖拽多文件夹有 dt.files 兜底，散图不静默挂错条目', () => {
+  const up = readFileSync(join(ROOT, 'web/assets/resource-upload-app.js'), 'utf8');
+  const dropFn = up.slice(up.indexOf('async function filesFromDrop'), up.indexOf('function systemDir'));
+  assert.ok(dropFn.includes('Array.from(dt.files || [])'), 'items 漏掉目录项时须用 files 补齐');
+  assert.ok(dropFn.includes('if (!seen.has(k)) out.push'), '补齐时须按名称/大小/时间去重');
+  assert.ok(up.includes("entryDirOf(file) || String(doc.id)"), '散选 JSON 须用 id 当虚拟根');
+  assert.ok(up.includes('parsed.length === 1 ? parsed[0] : null'), '多篇散图宁可跳过，不许挂错');
+});
+
 // ---------- 汇总 ----------
 console.log(`\n=== 通过 ${results.length} 项断言 ===`);
 console.log(`
 沙盒已验：
   · 单元测试 npm test（契约 / 路径 / 依赖解析 / 单文件同名显式跳过 / 封面落条目根 / xmind 格式判定 / 成本闸门 / fail-closed / 一键熔断 / W2-b 更新模式唯一口径）
-  · 本冒烟 ${results.length} 项：三区输入 → 剥顶层 → R2 key 格局 → 单文件同名显式跳过 → 封面并入 → Worker return await 静态审计 → 上传页版式回归 → W2-b 勾选项 / schema / token / Worker 双侧校验 / D-01 断言分叉 → **W2-c ① 管理台受保护路由 / 全量列表 / 上架只改 status / 五列与按钮态 / 草稿预览壳 / 前台零改动** → **W2-c ② 下架只改 status / 卡片 -1 行为断言 / 上架下架互斥 / 预览与条目页新标签打开** → **W2-c ③ 删除手打 slug 确认 / 先清文件后删卡 / 失败可重试 / 删后同 slug 可再用 / 顶部静态校准模块 / 先对齐账本再写快照 / 不自动跑白名单 / R9 校准真删孤儿对象、不登记孤儿值 / R10 只翻 modules/ 前缀、前缀外不碰、本项目门槛 5GB** → **S2-15 后台四页互链与两条资源管理台路径 / S2-16 单篇文件夹封面关联 / S2-17 资源按钮态对齐 / S2-18 布尔字段中文化 / S2-19 画廊返回链接 / S2-20 固定图文分栏 / S2-21 人工校准与图片账本 / S2-22 日常语言提示 / S2-23 拖拽与多文件夹累加** → 依赖逐项断言 → 两代 xmind 出图 → 成本闸门 → 反模式静态审计
+  · 本冒烟 ${results.length} 项：三区输入 → 剥顶层 → R2 key 格局 → 单文件同名显式跳过 → 封面并入 → Worker return await 静态审计 → 上传页版式回归 → W2-b 勾选项 / schema / token / Worker 双侧校验 / D-01 断言分叉 → **W2-c ① 管理台受保护路由 / 全量列表 / 上架只改 status / 五列与按钮态 / 草稿预览壳 / 前台零改动** → **W2-c ② 下架只改 status / 卡片 -1 行为断言 / 上架下架互斥 / 预览与条目页新标签打开** → **W2-c ③ 删除手打 slug 确认 / 先清文件后删卡 / 失败可重试 / 删后同 slug 可再用 / 顶部静态校准模块 / 先对齐账本再写快照 / 不自动跑白名单 / R9 校准真删孤儿对象、不登记孤儿值 / R10 只翻 modules/ 前缀、前缀外不碰、本项目门槛 5GB** → **S2-15 后台四页互链与两条资源管理台路径 / S2-16 单篇文件夹封面关联 / S2-17 资源按钮态对齐 / S2-18 布尔字段中文化 / S2-19 画廊返回链接 / S2-20 固定图文分栏 / S2-21 人工校准与图片账本 / S2-22 日常语言提示 / S2-23 拖拽与多文件夹累加 / S2-24 主控台格式数据卡 / S2-25 校准快照保留 / S2-26 多文件夹兜底** → 依赖逐项断言 → 两代 xmind 出图 → 成本闸门 → 反模式静态审计
   · Worker TypeScript 类型检查、Worker bundle 体积、前端 vendor 产物语法
 
 只能真机 / 用户本地验（见档案 §0.6）：

@@ -163,7 +163,7 @@ body[data-page^="resource"] { color-scheme: dark; }
   border-bottom: 1px solid var(--line); padding: 8px 0; margin: 10px 0;
 }
 .statblock .core b, .statblock .field-table th b { color: var(--ink); }
-.statblock .core p { margin: 2px 0; }
+.statblock .core p, .statblock .core-row { margin: 2px 0; }
 .abtable { width: 100%; font-size: 11px; margin: 6px 0 12px; border-collapse: collapse; }
 .abtable th, .abtable td { padding: 4px 6px; border: 1px solid var(--line); text-align: center; }
 .abtable th { background: var(--panel); font-size: 10px; color: var(--muted); }
@@ -199,6 +199,18 @@ body[data-page^="resource"] { color-scheme: dark; }
 .entry-source-detail[open] summary::before { content: '▾ '; }
 .entry-source-detail[open] summary { border-bottom: 1px solid var(--line); }
 .entry-source-detail .entry-text { padding: 10px 12px; }
+
+/* 生物数据卡：叙述之后的可折叠整卡，展开后是标准 statblock（六维 + 特质/动作/反应） */
+.entry-stat-detail { margin: 10px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+.entry-stat-detail > summary {
+  padding: 8px 12px; cursor: pointer; color: var(--accent-soft); font-size: 12px; font-weight: 700; list-style: none;
+}
+.entry-stat-detail > summary::-webkit-details-marker { display: none; }
+.entry-stat-detail > summary::before { content: '▸ '; color: var(--accent); }
+.entry-stat-detail[open] > summary::before { content: '▾ '; }
+.entry-stat-detail[open] > summary { border-bottom: 1px solid var(--line); }
+.entry-stat-detail .statblock { border: 0; margin: 0; padding: 12px; background: transparent; }
+.entry-stat-detail .statblock h3 { display: none; }
 
 /* ===== 详情页两列：左文字整列，右图片位（有图放图，无图留空）===== */
 /* 右列固定宽度，图片按 contain 缩进自己的格子，不参与正文宽度计算。 */

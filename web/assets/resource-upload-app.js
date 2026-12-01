@@ -58,6 +58,13 @@ async function filesFromDrop(dt) {
       if (file) out.push(markRel(file, file.name));
     }
   }
+  // 兜底：有的浏览器一次拖多个文件夹时，items 只暴露第一个目录项；
+  // dt.files 仍带着全部文件，用它补齐，避免「只添加成功第一篇」。
+  const seen = new Set(out.map((f) => `${f.name}|${f.size}|${f.lastModified || 0}`));
+  for (const file of Array.from(dt.files || [])) {
+    const k = `${file.name}|${file.size}|${file.lastModified || 0}`;
+    if (!seen.has(k)) out.push(markRel(file, file.webkitRelativePath || file.name));
+  }
   return out;
 }
 
@@ -163,7 +170,8 @@ async function parseFiles() {
         bad.push(file);
         continue;
       }
-      parsed.push({ key: keyOf(doc), file, meta, doc, dir: entryDirOf(file) });
+      // 无目录信息的散选 JSON 用自身 id 当虚拟根，避免多篇挤在同一根下互相抢图片。
+      parsed.push({ key: keyOf(doc), file, meta, doc, dir: entryDirOf(file) || String(doc.id) });
     } catch {
       bad.push(file);
     }
@@ -173,7 +181,10 @@ async function parseFiles() {
   for (const file of files) {
     if (/\.json$/i.test(file.name)) continue;
     const dir = entryDirOf(file);
-    const parent = parents.find((p) => belongsToDir(dir, p.dir));
+    // 平铺散选的图片没有目录信息：只有一篇时挂它；多篇时宁可跳过，也不静默挂错条目。
+    const parent = !relPathOf(file).includes('/')
+      ? (parsed.length === 1 ? parsed[0] : null)
+      : parents.find((p) => belongsToDir(dir, p.dir));
     if (!parent) { bad.push(file); continue; }
     const doc = parent.doc;
     if (/^cover\.png$/i.test(file.name)) {
@@ -246,7 +257,7 @@ async function readOnlineManifest() {
     const res = await fetch('/api/resource/index', { cache: 'no-store' });
     if (!res.ok) return { entries: [] };
     const data = await res.json();
-    return { entries: Array.isArray(data.manifest?.entries) ? data.manifest.entries : [] };
+    return data.manifest && Array.isArray(data.manifest.entries) ? data.manifest : { entries: [] };
   } catch {
     return { entries: [] };
   }
@@ -316,7 +327,7 @@ async function buildManifest() {
     || String(a.id).localeCompare(String(b.id)));
   const byGroup = {};
   for (const e of entries) byGroup[e.group] = (byGroup[e.group] || 0) + 1;
-  return {
+  const manifest = {
     schema_version: 2,
     kind: 's2-resource-index',
     system_dirs: [...new Set(entries.map((e) => e.json.split('/')[1]))].sort(),
@@ -331,6 +342,9 @@ async function buildManifest() {
     budget_bytes: 2 * 1024 * 1024 * 1024,
     entries,
   };
+  // 「上次校准」属于仓库事实，不随条目重建而清零。
+  if (online.calibration) manifest.calibration = online.calibration;
+  return manifest;
 }
 
 function batches(items) {

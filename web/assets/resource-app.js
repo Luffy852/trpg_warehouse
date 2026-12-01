@@ -148,19 +148,75 @@ const FIELD_LABEL = {
   price: '价格', weight: '重量', rarity: '稀有度', requires_attunement: '需要调谐',
   duration: '持续时间', damage: '伤害', damage_type: '伤害类型', effect_range: '效应范围',
   save_dc: '豁免 DC', save_dcs: '豁免 DC', special_effects: '特殊效果', usage_limit: '使用限制',
+  resistances: '抗性', immunities: '免疫', saving_throws: '豁免',
   area: '区域', size_type: '体型与类型', armor_class: '护甲等级', hit_points: '生命值',
   speed: '速度', initiative: '先攻', skills: '技能', senses: '感官', languages: '语言',
   challenge_rating: '挑战等级', xp: '经验值', proficiency_bonus: '熟练加值',
   damage_immunities: '伤害免疫', damage_resistances: '伤害抗性', condition_immunities: '状态免疫',
   traits: '特质', actions: '动作', reactions: '反应', legendary_actions: '传奇动作',
+  bonus_actions: '附赠动作', bonus: '附赠动作', gear: '装备', equipment: '装备',
   spellcasting: '施法', abilities: '属性',
   birth_month: '出生月', symbol: '象征', dates: '日期', element: '元素', modality: '形态',
   ruling_planet: '主星', keywords: '关键词',
 };
 const ABILITY_LABEL = { str: '力量', dex: '敏捷', con: '体质', int: '智力', wis: '感知', cha: '魅力' };
+const ABILITY_ORDER = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
+const ABILITY_KEY = { 力量: 'str', 敏捷: 'dex', 体质: 'con', 智力: 'int', 感知: 'wis', 魅力: 'cha' };
+const CARD_SECTIONS = ['特质', '动作', '反应', '传奇动作', '附赠动作', '奖励动作'];
 
 function fieldLabel(key) {
   return FIELD_LABEL[key] || String(key).replace(/_/g, ' ');
+}
+
+// 六维可能是 dict（新稿），也可能是早期稿的整行文字；两种都还原成同一张表。
+function abilityRows(v) {
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    // 固定按主控台顺序展示，不被 YAML 里的键顺序带偏。
+    return ABILITY_ORDER.filter((k) => v[k] != null).map((k) => {
+      const x = v[k];
+      return {
+        key: k,
+        label: ABILITY_LABEL[k] || k,
+        score: x && x.score != null ? x.score : '',
+        mod: x && x.mod != null ? x.mod : '',
+        save: x && x.save != null ? x.save : '',
+      };
+    });
+  }
+  const text = String(v ?? '');
+  const rows = [];
+  const re = /(力量|敏捷|体质|智力|感知|魅力)\s*(\d+)\s*[（(]\s*调整\s*([+−-]?\d+)\s*[，,]\s*豁免\s*([+−-]?\d+)/g;
+  let m;
+  while ((m = re.exec(text))) {
+    rows.push({ key: ABILITY_KEY[m[1]], label: m[1], score: m[2], mod: m[3], save: m[4] });
+  }
+  return rows;
+}
+
+// 把译稿里的「叙述文字」与「数据卡正文」切开：叙述留在外面，数据卡正文进折叠区。
+function splitCardText(text) {
+  const lines = String(text ?? '').split('\n');
+  const statStart = lines.findIndex((l) => /^\*\*体型与类型\*\*|^\|\s*属性/.test(l.trim()));
+  const sectionStart = lines.findIndex((l) => CARD_SECTIONS.some((s) => l.trim() === s));
+  if (statStart >= 0 && (sectionStart < 0 || statStart < sectionStart)) {
+    return { narrative: '', card: lines.join('\n') };
+  }
+  if (sectionStart < 0) return { narrative: lines.join('\n'), card: '' };
+  return { narrative: lines.slice(0, sectionStart).join('\n'), card: lines.slice(sectionStart).join('\n') };
+}
+
+// 数据卡正文按「特质 / 动作 / 反应」分块；fields 已有这些键时不再重复渲染。
+function cardSectionHtml(text) {
+  if (!text) return '';
+  const lines = String(text).split('\n');
+  const groups = [];
+  let cur = null;
+  for (const line of lines) {
+    const title = CARD_SECTIONS.find((s) => line.trim() === s);
+    if (title) { cur = { title, body: [] }; groups.push(cur); continue; }
+    if (cur) cur.body.push(line);
+  }
+  return groups.map((g) => `<div class="blk"><h4>${escapeHtml(g.title)}</h4>${mdHtml(g.body.join('\n'))}</div>`).join('');
 }
 
 // 结构化数据里的布尔值是中性载体（如 requires_attunement: true），展示层才转成中文。
@@ -188,27 +244,26 @@ function fieldValueHtml(v) {
 }
 
 // 生物数据卡：核心数值 + 六维属性表 + 特质/动作/反应分区（主控台 statblock 标准格式）。
-function statBlockHtml(entry) {
+function statBlockHtml(entry, cardText = '') {
   const f = entry.fields || {};
   const corePairs = ['size_type', 'armor_class', 'initiative', 'hit_points', 'speed', 'challenge_rating']
     .filter((k) => f[k] != null)
     .map((k) => `<b>${escapeHtml(fieldLabel(k))}</b> ${fieldValueHtml(f[k])}`)
     .join('　');
-  const ab = f.abilities && typeof f.abilities === 'object' && !Array.isArray(f.abilities) ? f.abilities : null;
-  let abTable = '';
-  if (ab) {
-    const rows = ['str', 'dex', 'con', 'int', 'wis', 'cha'].map((k) => {
-      const a = ab[k] || {};
-      return `<tr><td>${escapeHtml(ABILITY_LABEL[k])}</td><td>${escapeHtml(String(a.score ?? ''))}</td><td>${escapeHtml(String(a.mod ?? ''))}</td><td>${escapeHtml(String(a.save ?? ''))}</td></tr>`;
-    }).join('');
-    abTable = `<table class="abtable"><thead><tr><th>属性</th><th>数值</th><th>调整</th><th>豁免</th></tr></thead><tbody>${rows}</tbody></table>`;
-  }
-  const detailPairs = ['skills', 'senses', 'languages', 'xp', 'proficiency_bonus', 'damage_immunities', 'damage_resistances', 'condition_immunities', 'spellcasting']
+  const abRows = f.abilities != null ? abilityRows(f.abilities) : [];
+  const abTable = abRows.length
+    ? `<table class="abtable"><thead><tr><th>属性</th><th>数值</th><th>调整</th><th>豁免</th></tr></thead><tbody>${abRows.map((a) =>
+        `<tr><td>${escapeHtml(a.label)}</td><td>${escapeHtml(String(a.score))}</td><td>${escapeHtml(String(a.mod))}</td><td>${escapeHtml(String(a.save))}</td></tr>`).join('')}</tbody></table>`
+    : '';
+  const detailKeys = ['skills', 'saving_throws', 'resistances', 'immunities', 'senses', 'languages', 'gear', 'equipment', 'xp', 'proficiency_bonus', 'damage_immunities', 'damage_resistances', 'condition_immunities', 'spellcasting'];
+  const detailPairs = detailKeys
     .filter((k) => f[k] != null)
-    .map((k) => `<p><b>${escapeHtml(fieldLabel(k))}：</b>${fieldValueHtml(f[k])}</p>`).join('');
-  const sections = ['traits', 'actions', 'reactions', 'legendary_actions']
-    .filter((k) => Array.isArray(f[k]) && f[k].length)
-    .map((k) => `<div class="blk"><h4>${escapeHtml(fieldLabel(k))}</h4>${fieldValueHtml(f[k])}</div>`).join('');
+    .map((k) => `<div class="core-row"><b>${escapeHtml(fieldLabel(k))}：</b>${fieldValueHtml(f[k])}</div>`).join('');
+  const fieldSections = ['traits', 'actions', 'bonus_actions', 'bonus', 'reactions', 'legendary_actions']
+    .filter((k) => (Array.isArray(f[k]) && f[k].length) || (typeof f[k] === 'string' && f[k].trim()))
+    .map((k) => `<div class="blk"><h4>${escapeHtml(fieldLabel(k))}</h4>${typeof f[k] === 'string' ? mdHtml(f[k]) : fieldValueHtml(f[k])}</div>`).join('');
+  // fields 里有结构化分区就优先用；早期稿没有时才从译稿正文拆出特质/动作/反应。
+  const sections = fieldSections || cardSectionHtml(cardText);
   return `<div class="statblock">
     <h3>${escapeHtml(entry.name_zh || entry.name_en || '')}</h3>
     <div class="meta">${escapeHtml([entry.name_en, entry.type].filter(Boolean).join(' · '))}</div>
@@ -327,19 +382,18 @@ function renderDetail(payload) {
   const badge = GROUP_CLASS[meta.group] || '';
   const entriesHtml = (data.entries || []).map((e) => {
     const name = e.name_zh || e.name_en || e.id;
-    // 生物条目：text 本身就是完整数据卡译文，与 fields 结构化数据卡重复。
-    // 折叠 text（默认收起，保留核对入口），默认展示结构化数据卡；风味叙述仍正常显示。
     const hasDataCard = e.kind === 'creature' && e.fields && Object.keys(e.fields).length;
-    const text = e.text
-      ? hasDataCard
-        ? `<details class="entry-source-detail"><summary>原文数据卡译文（点开核对）</summary><div class="entry-text">${mdHtml(e.text)}</div></details>`
-        : `<div class="entry-text">${mdHtml(e.text)}</div>`
-      : '';
+    const split = splitCardText(e.text || '');
+    // 层级按你的口径：标题 → 风味与叙述 → 可折叠数据卡（含六维/特质/动作/反应）。
     const flavor = e.flavor ? `<blockquote class="entry-flavor">${mdHtml(e.flavor)}</blockquote>` : '';
-    return `<article class="res-entry"><h3>${escapeHtml(name)}</h3>${text}${flavor}</article>`;
+    const narrative = split.narrative ? `<div class="entry-text">${mdHtml(split.narrative)}</div>` : '';
+    const card = hasDataCard
+      ? `<details class="entry-stat-detail"><summary>数据卡与动作（点开查看）</summary>${statBlockHtml(e, split.card)}</details>`
+      : (split.card ? `<div class="entry-text">${mdHtml(split.card)}</div>` : '');
+    return `<article class="res-entry"><h3>${escapeHtml(name)}</h3>${flavor}${narrative}${card}</article>`;
   }).join('');
-  // 结构化数据块：每条有 fields 的 entry 各出一张数据卡（主控台 statblock 标准格式）。
-  const dataFields = (data.entries || []).map(fieldsHtml).filter(Boolean).join('');
+  // 生物的数据卡已内联在各自条目下；其余字段仍用独立的「数据卡 / 属性」区块。
+  const dataFields = (data.entries || []).filter((e) => e.kind !== 'creature').map(fieldsHtml).filter(Boolean).join('');
   const tables = Array.isArray(data.tables) ? data.tables : [];
   // tables[].id 是深链唯一键（trigger 会重复，不能当键）。
   const tablesHtml = tables.map(tableHtml).join('');

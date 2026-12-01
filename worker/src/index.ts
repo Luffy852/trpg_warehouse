@@ -1034,19 +1034,26 @@ async function handleResourceUpload(request: Request, env: Env): Promise<Respons
     } catch {
       return json({ error: '对象 data 不是合法 base64', code: 'BAD_OBJECT' }, 400);
     }
-    const bad = validateResourceObject({ key, bytes: bytes.byteLength });
-    if (bad) return json({ error: bad, code: 'BAD_OBJECT' }, 400);
-    incoming += bytes.byteLength;
-    prepared.push({ key, bytes });
+    let payload = bytes;
     if (key === RESOURCE_INDEX_KEY) {
       try {
         const parsed = JSON.parse(new TextDecoder().decode(bytes));
         if (!isValidManifest(parsed)) throw new Error('shape');
+        // 校准快照是服务端写口产出的事实：客户端重建清单时不能把「上次校准」抹掉。
+        // 服务端兜底，保证旧版上传页也不会清掉快照。
+        if (!resourceStorageSnapshot(parsed) && resourceStorageSnapshot(current.manifest)) {
+          parsed.calibration = current.manifest.calibration;
+          payload = new TextEncoder().encode(JSON.stringify(parsed));
+        }
         uploadedManifest = parsed;
       } catch {
         return json({ error: 'index.json 不是合法清单（fail-closed）', code: 'MANIFEST_INVALID' }, 400);
       }
     }
+    const bad = validateResourceObject({ key, bytes: payload.byteLength });
+    if (bad) return json({ error: bad, code: 'BAD_OBJECT' }, 400);
+    incoming += payload.byteLength;
+    prepared.push({ key, bytes: payload });
   }
 
   // 账本：整包上传用清单自身聚合；增量上传用「存量清单 + incoming」。
