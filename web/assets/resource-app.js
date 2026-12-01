@@ -91,10 +91,10 @@ function renderHome(entries, group) {
     : `<p class="empty">${g ? `「${escapeHtml(g)}」分组下还没有已发布的条目。` : '目前还没有已发布的资源条目。'}</p>`;
 }
 
-// 译稿转干净 JSON 时，独占一行的加粗小标题会被并进正文并补成「标题：正文」，
-// 原来的 ** 标记就丢了（祝福、星座等篇）。这里按保守规则把这类行首标签补回加粗，
-// 拿到的就是 .entry-text strong 的金色强调色，与 ### 小标题观感一致。
-// 只认短名词性前缀：去括号后 ≤12 字、无句读/数字/常见动词代词，避免把条件句误加粗。
+// 旧数据兼容兜底：早期译稿把独占一行的 **标题** 并进正文写成「标题：正文」，
+// 标记丢了。源头已在 dnd-tool-translate skill 修好（YAML/JSON 直接带 **，
+// validate.py 拦截、yaml2resource.py 兜底），这里只服务尚未重传的旧 JSON。
+// 已带 ** 的行会被规则跳过，不会重复加粗；规则同步自 skill 的 inline_titles.py。
 const INLINE_TITLE_STOP = ['你', '我', '他', '她', '它', '当', '每', '若', '如', '在', '时', '考虑', '立即', '掷', '获得', '选择', '决定', '持续', '期间', '以下', '可以', '必须', '被', '将', '会', '是否', '如何'];
 function markInlineTitles(text) {
   return String(text ?? '').split('\n').map((line) => {
