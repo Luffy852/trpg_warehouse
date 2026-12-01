@@ -91,6 +91,25 @@ function renderHome(entries, group) {
     : `<p class="empty">${g ? `「${escapeHtml(g)}」分组下还没有已发布的条目。` : '目前还没有已发布的资源条目。'}</p>`;
 }
 
+// 译稿转干净 JSON 时，独占一行的加粗小标题会被并进正文并补成「标题：正文」，
+// 原来的 ** 标记就丢了（祝福、星座等篇）。这里按保守规则把这类行首标签补回加粗，
+// 拿到的就是 .entry-text strong 的金色强调色，与 ### 小标题观感一致。
+// 只认短名词性前缀：去括号后 ≤12 字、无句读/数字/常见动词代词，避免把条件句误加粗。
+const INLINE_TITLE_STOP = ['你', '我', '他', '她', '它', '当', '每', '若', '如', '在', '时', '考虑', '立即', '掷', '获得', '选择', '决定', '持续', '期间', '以下', '可以', '必须', '被', '将', '会', '是否', '如何'];
+function markInlineTitles(text) {
+  return String(text ?? '').split('\n').map((line) => {
+    const t = line.trim();
+    if (!t || /^(#|-|\*|\||>)/.test(t)) return line;
+    const i = t.indexOf('：');
+    if (i <= 0 || i > 30) return line;
+    const pre = t.slice(0, i);
+    const core = pre.replace(/（[^）]*）/g, '');
+    if (!core || core.length > 12 || /[。！？；，、0-9A-Za-z]/.test(core)) return line;
+    if (INLINE_TITLE_STOP.some((w) => core.includes(w))) return line;
+    return `**${pre}：**${t.slice(i + 1)}`;
+  }).join('\n');
+}
+
 // 轻量 Markdown 渲染：译文 text / flavor 里带 ### 小标题、**粗体**、- 列表、|表格|。
 // 先把整段 escapeHtml 防注入，再把转义后的标记换成 HTML；只支持这几种，不引外部库。
 function mdHtml(text) {
@@ -402,7 +421,7 @@ function renderDetail(payload) {
     const hasDataCard = (e.kind === 'creature' || !!split.card) && !!e.fields && Object.keys(e.fields).length > 0;
     // 层级按你的口径：标题 → 风味与叙述 → 可折叠数据卡（含六维/特质/动作/反应）。
     const flavor = e.flavor ? `<blockquote class="entry-flavor">${mdHtml(e.flavor)}</blockquote>` : '';
-    const narrative = split.narrative ? `<div class="entry-text">${mdHtml(split.narrative)}</div>` : '';
+    const narrative = split.narrative ? `<div class="entry-text">${mdHtml(markInlineTitles(split.narrative))}</div>` : '';
     const card = hasDataCard
       ? `<details class="entry-stat-detail"><summary>${escapeHtml(name)}</summary>${statBlockHtml(e, split.card)}</details>`
       : (split.card ? `<div class="entry-text">${mdHtml(split.card)}</div>` : '');
