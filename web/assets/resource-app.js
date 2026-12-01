@@ -216,7 +216,25 @@ function cardSectionHtml(text) {
     if (title) { cur = { title, body: [] }; groups.push(cur); continue; }
     if (cur) cur.body.push(line);
   }
-  return groups.map((g) => `<div class="blk"><h4>${escapeHtml(g.title)}</h4>${mdHtml(g.body.join('\n'))}</div>`).join('');
+  return groups.map((g) => {
+    // 源稿把「名称」独占一行、正文另起一行时会拆成两段：合并为一段，并把名称加粗。
+    const body = [];
+    for (let i = 0; i < g.body.length; i += 1) {
+      const t = g.body[i].trim();
+      const next = g.body[i + 1];
+      if (next && t && t.length <= 24 && !/[。！？：|]$/.test(t) && !t.startsWith('-') && !t.startsWith('|')) {
+        body.push(`${t}。${next.trim()}`);
+        i += 1;
+      } else {
+        body.push(g.body[i]);
+      }
+    }
+    const marked = body.map((line) => {
+      const m = line.match(/^([^。：]{1,24}[。])(.+)$/);
+      return m ? `**${m[1]}**${m[2]}` : line;
+    });
+    return `<div class="blk"><h4>${escapeHtml(g.title)}</h4>${mdHtml(marked.join('\n'))}</div>`;
+  }).join('');
 }
 
 // 结构化数据里的布尔值是中性载体（如 requires_attunement: true），展示层才转成中文。
@@ -246,7 +264,9 @@ function fieldValueHtml(v) {
 // 生物数据卡：与备团主控台怪物图鉴同版式——核心数值行 → 左侧六维表 / 右侧附加属性 → 特质动作分区。
 function statBlockHtml(entry, cardText = '') {
   const f = entry.fields || {};
-  const corePairs = ['size_type', 'armor_class', 'initiative', 'hit_points', 'speed', 'challenge_rating']
+  // 体型/阵营归到名字下方那一行（主控台 meta 位），挑战等级归到右列附加属性末尾。
+  const sizeType = f.size_type != null ? fieldValueHtml(f.size_type) : '';
+  const corePairs = ['armor_class', 'initiative', 'hit_points', 'speed']
     .filter((k) => f[k] != null)
     .map((k) => `<b>${escapeHtml(fieldLabel(k))}</b> ${fieldValueHtml(f[k])}`)
     .join('　');
@@ -256,7 +276,7 @@ function statBlockHtml(entry, cardText = '') {
     ? `<table class="abtable"><thead><tr><th>属性</th><th>数值(调整)</th><th>豁免</th></tr></thead><tbody>${abRows.map((a) =>
         `<tr><td>${escapeHtml(a.label)}</td><td>${escapeHtml(String(a.score))} (${escapeHtml(String(a.mod))})</td><td>${escapeHtml(String(a.save))}</td></tr>`).join('')}</tbody></table>`
     : '';
-  const detailKeys = ['skills', 'saving_throws', 'resistances', 'immunities', 'senses', 'languages', 'gear', 'equipment', 'xp', 'proficiency_bonus', 'damage_immunities', 'damage_resistances', 'condition_immunities', 'spellcasting'];
+  const detailKeys = ['skills', 'saving_throws', 'resistances', 'immunities', 'senses', 'languages', 'gear', 'equipment', 'xp', 'proficiency_bonus', 'damage_immunities', 'damage_resistances', 'condition_immunities', 'spellcasting', 'challenge_rating'];
   const detailPairs = detailKeys
     .filter((k) => f[k] != null)
     .map((k) => `<div class="core-row"><b>${escapeHtml(fieldLabel(k))}：</b>${fieldValueHtml(f[k])}</div>`).join('');
@@ -271,7 +291,7 @@ function statBlockHtml(entry, cardText = '') {
   const sections = fieldSections || cardSectionHtml(cardText);
   return `<div class="statblock">
     <h3>${escapeHtml(entry.name_zh || entry.name_en || '')}</h3>
-    <div class="meta">${escapeHtml([entry.name_en, entry.type].filter(Boolean).join(' · '))}</div>
+    <div class="meta">${escapeHtml([entry.name_en, entry.type].filter(Boolean).join(' · '))}${sizeType ? `　${sizeType}` : ''}</div>
     <div class="core">${corePairs}</div>
     ${statGrid}
     ${sections}

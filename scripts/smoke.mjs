@@ -1838,7 +1838,7 @@ check('S2-27：数据卡浅底深字（对齐主控台怪物图鉴），条目�
   assert.ok(css.includes('--card-accent: #9d3b2f') && css.includes('--card-head: #f2ead9'), '标题色/表头色须对齐参照图');
   assert.ok(css.includes('background: var(--card-bg)') && css.includes('color: var(--card-accent)'), '折叠卡与分区标题须同为浅色系');
   assert.ok(css.includes('.abtable th { background: var(--card-head)'), '六维表头须浅色');
-  assert.ok(css.includes('.blk p b { color: var(--card-accent)'), '动作名须加粗并用标题色');
+  assert.ok(css.includes('.blk p b, .blk p strong { color: var(--card-accent)'), '动作名须加粗并用标题色');
   assert.ok(css.includes('.statblock .entry-table th { background: var(--card-head)'), '数据卡内表格须浅色');
   assert.ok(css.includes('.stat-grid { display: grid; grid-template-columns: minmax(170px, 1fr) minmax(0, 1fr)'), '六维与附加属性须左右并排');
   assert.ok(css.includes('.entry-stat-detail .statblock h3 { display: block;'), '展开后卡内须有独立标题');
@@ -1858,12 +1858,25 @@ check('S2-28：多选目录已放弃并清干净，保留逐篇添加引导与�
   assert.ok(up.includes('Array.from(dt.files || [])'), '拖拽兜底仍须保留');
 });
 
+// ---------- S2-30 字段归位与动作名加粗 ----------
+check('S2-30：体型归 meta 行、挑战等级归右列；动作名加粗；标题与正文断开的段落合并', () => {
+  const app = readFileSync(join(ROOT, 'web/assets/resource-app.js'), 'utf8');
+  const css = readFileSync(join(ROOT, 'web/assets/resource.css'), 'utf8');
+  assert.ok(app.includes("const sizeType = f.size_type != null ? fieldValueHtml(f.size_type) : ''"), '体型须单独取出');
+  assert.ok(app.includes("join(' · '))}${sizeType ? `　${sizeType}` : ''}"), '体型须接在英文名/类型之后');
+  assert.ok(app.includes("['armor_class', 'initiative', 'hit_points', 'speed']"), '核心数值行不再含体型与挑战等级');
+  assert.ok(app.includes("'spellcasting', 'challenge_rating'];"), '挑战等级须归右列附加属性末尾');
+  assert.ok(app.includes('body.push(`${t}。${next.trim()}`)'), '独占一行的短标题须与正文合并');
+  assert.ok(app.includes("return m ? `**${m[1]}**${m[2]}` : line;"), '特质/动作名须加粗');
+  assert.ok(css.includes('.blk p b, .blk p strong { color: var(--card-accent); font-weight: 800; }'), '加粗样式须用标题色');
+});
+
 // ---------- 汇总 ----------
 console.log(`\n=== 通过 ${results.length} 项断言 ===`);
 console.log(`
 沙盒已验：
   · 单元测试 npm test（契约 / 路径 / 依赖解析 / 单文件同名显式跳过 / 封面落条目根 / xmind 格式判定 / 成本闸门 / fail-closed / 一键熔断 / W2-b 更新模式唯一口径）
-  · 本冒烟 ${results.length} 项：三区输入 → 剥顶层 → R2 key 格局 → 单文件同名显式跳过 → 封面并入 → Worker return await 静态审计 → 上传页版式回归 → W2-b 勾选项 / schema / token / Worker 双侧校验 / D-01 断言分叉 → **W2-c ① 管理台受保护路由 / 全量列表 / 上架只改 status / 五列与按钮态 / 草稿预览壳 / 前台零改动** → **W2-c ② 下架只改 status / 卡片 -1 行为断言 / 上架下架互斥 / 预览与条目页新标签打开** → **W2-c ③ 删除手打 slug 确认 / 先清文件后删卡 / 失败可重试 / 删后同 slug 可再用 / 顶部静态校准模块 / 先对齐账本再写快照 / 不自动跑白名单 / R9 校准真删孤儿对象、不登记孤儿值 / R10 只翻 modules/ 前缀、前缀外不碰、本项目门槛 5GB** → **S2-15 后台四页互链与两条资源管理台路径 / S2-16 单篇文件夹封面关联 / S2-17 资源按钮态对齐 / S2-18 布尔字段中文化 / S2-19 画廊返回链接 / S2-20 固定图文分栏 / S2-21 人工校准与图片账本 / S2-22 日常语言提示 / S2-23 拖拽与多文件夹累加 / S2-24 主控台格式数据卡 / S2-25 校准快照保留 / S2-26 多文件夹兜底 / S2-27 浅色数据卡范式与条目留白 / S2-28 放弃多选目录并保留诊断** → 依赖逐项断言 → 两代 xmind 出图 → 成本闸门 → 反模式静态审计
+  · 本冒烟 ${results.length} 项：三区输入 → 剥顶层 → R2 key 格局 → 单文件同名显式跳过 → 封面并入 → Worker return await 静态审计 → 上传页版式回归 → W2-b 勾选项 / schema / token / Worker 双侧校验 / D-01 断言分叉 → **W2-c ① 管理台受保护路由 / 全量列表 / 上架只改 status / 五列与按钮态 / 草稿预览壳 / 前台零改动** → **W2-c ② 下架只改 status / 卡片 -1 行为断言 / 上架下架互斥 / 预览与条目页新标签打开** → **W2-c ③ 删除手打 slug 确认 / 先清文件后删卡 / 失败可重试 / 删后同 slug 可再用 / 顶部静态校准模块 / 先对齐账本再写快照 / 不自动跑白名单 / R9 校准真删孤儿对象、不登记孤儿值 / R10 只翻 modules/ 前缀、前缀外不碰、本项目门槛 5GB** → **S2-15 后台四页互链与两条资源管理台路径 / S2-16 单篇文件夹封面关联 / S2-17 资源按钮态对齐 / S2-18 布尔字段中文化 / S2-19 画廊返回链接 / S2-20 固定图文分栏 / S2-21 人工校准与图片账本 / S2-22 日常语言提示 / S2-23 拖拽与多文件夹累加 / S2-24 主控台格式数据卡 / S2-25 校准快照保留 / S2-26 多文件夹兜底 / S2-27 浅色数据卡范式与条目留白 / S2-28 放弃多选目录并保留诊断 / S2-30 字段归位与动作名加粗** → 依赖逐项断言 → 两代 xmind 出图 → 成本闸门 → 反模式静态审计
   · Worker TypeScript 类型检查、Worker bundle 体积、前端 vendor 产物语法
 
 只能真机 / 用户本地验（见档案 §0.6）：
