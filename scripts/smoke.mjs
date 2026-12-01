@@ -1650,12 +1650,34 @@ check('S2-14：清单 404 显示空态引导（非报错）；首页按五类下
   assert.ok(css.includes('.empty-state') && css.includes('.res-searchbar select'), '空态与下拉样式须存在');
 });
 
+// ---------- S2-15 后台互链：/upload 主入口可直达三个后台功能 ----------
+check('S2-15：后台四个页面互链，资源管理台两条路径均可达', () => {
+  const s1up = readFileSync(join(ROOT, 'web/upload/index.html'), 'utf8');
+  const s1ad = readFileSync(join(ROOT, 'web/upload/admin.html'), 'utf8');
+  const r2up = readFileSync(join(ROOT, 'web/upload/resource/index.html'), 'utf8');
+  const r2ad = readFileSync(join(ROOT, 'web/upload/resource/admin.html'), 'utf8');
+  // 主入口：模组上传页 → 模组管理台 / 资源上传页 / 资源管理台
+  for (const href of ['/upload/admin.html', '/upload/resource/', '/upload/resource/admin.html']) {
+    assert.ok(s1up.includes(`href="${href}"`), `模组上传页缺入口：${href}`);
+  }
+  // 路径二：模组上传页 → 模组管理台 → 资源管理台
+  assert.ok(s1ad.includes('href="/upload/resource/admin.html"'), '模组管理台缺资源管理台入口');
+  // 路径一：模组上传页 → 资源上传页 → 资源管理台
+  assert.ok(r2up.includes('href="/upload/resource/admin.html"'), '资源上传页缺资源管理台入口');
+  assert.ok(r2ad.includes('href="/upload/resource/"'), '资源管理台须能返回资源上传页');
+  assert.ok(r2ad.includes('href="/upload/admin.html"'), '资源管理台须能返回模组管理台');
+  // 同组链接字数对齐：五字文案 + 统一箭头/前缀
+  for (const html of [s1up, s1ad, r2up, r2ad]) {
+    assert.ok(!html.includes('>资源库管理台'), '后台导航统一用五字「资源管理台」');
+  }
+});
+
 // ---------- 汇总 ----------
 console.log(`\n=== 通过 ${results.length} 项断言 ===`);
 console.log(`
 沙盒已验：
   · 单元测试 npm test（契约 / 路径 / 依赖解析 / 单文件同名显式跳过 / 封面落条目根 / xmind 格式判定 / 成本闸门 / fail-closed / 一键熔断 / W2-b 更新模式唯一口径）
-  · 本冒烟 ${results.length} 项：三区输入 → 剥顶层 → R2 key 格局 → 单文件同名显式跳过 → 封面并入 → Worker return await 静态审计 → 上传页版式回归 → W2-b 勾选项 / schema / token / Worker 双侧校验 / D-01 断言分叉 → **W2-c ① 管理台受保护路由 / 全量列表 / 上架只改 status / 五列与按钮态 / 草稿预览壳 / 前台零改动** → **W2-c ② 下架只改 status / 卡片 -1 行为断言 / 上架下架互斥 / 预览与条目页新标签打开** → **W2-c ③ 删除手打 slug 确认 / 先清文件后删卡 / 失败可重试 / 删后同 slug 可再用 / 顶部静态校准模块 / 先对齐账本再写快照 / 不自动跑白名单 / R9 校准真删孤儿对象、不登记孤儿值 / R10 只翻 modules/ 前缀、前缀外不碰、本项目门槛 5GB** → 依赖逐项断言 → 两代 xmind 出图 → 成本闸门 → 反模式静态审计
+  · 本冒烟 ${results.length} 项：三区输入 → 剥顶层 → R2 key 格局 → 单文件同名显式跳过 → 封面并入 → Worker return await 静态审计 → 上传页版式回归 → W2-b 勾选项 / schema / token / Worker 双侧校验 / D-01 断言分叉 → **W2-c ① 管理台受保护路由 / 全量列表 / 上架只改 status / 五列与按钮态 / 草稿预览壳 / 前台零改动** → **W2-c ② 下架只改 status / 卡片 -1 行为断言 / 上架下架互斥 / 预览与条目页新标签打开** → **W2-c ③ 删除手打 slug 确认 / 先清文件后删卡 / 失败可重试 / 删后同 slug 可再用 / 顶部静态校准模块 / 先对齐账本再写快照 / 不自动跑白名单 / R9 校准真删孤儿对象、不登记孤儿值 / R10 只翻 modules/ 前缀、前缀外不碰、本项目门槛 5GB** → **S2-15 后台四页互链与两条资源管理台路径** → 依赖逐项断言 → 两代 xmind 出图 → 成本闸门 → 反模式静态审计
   · Worker TypeScript 类型检查、Worker bundle 体积、前端 vendor 产物语法
 
 只能真机 / 用户本地验（见档案 §0.6）：
