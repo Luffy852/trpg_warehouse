@@ -1613,7 +1613,7 @@ check('S2-12：fields 渲染为数据卡（NPC 六维 + 通用字段表）；译
 // ---------- S2-13 美术资产接入（封面 + art 入口 + 画廊）----------
 check('S2-13：上传页收 cover/art 并按内容登记清单 assets；详情页封面响应式 + 美术入口；画廊页可放大', () => {
   const up = readFileSync(join(ROOT, 'web/assets/resource-upload-app.js'), 'utf8');
-  for (const fn of ['coverKeyOf', 'artKeyOf', 'slugFromPath']) {
+  for (const fn of ['coverKeyOf', 'artKeyOf', 'entryDirOf', 'belongsToDir']) {
     assert.ok(up.includes(`function ${fn}`), `上传页缺函数：${fn}`);
   }
   assert.ok(up.includes('row.assets.cover = a.cover') && up.includes('row.assets.art'), '清单 assets 须按实际上传写入');
@@ -1672,12 +1672,42 @@ check('S2-15：后台四个页面互链，资源管理台两条路径均可达',
   }
 });
 
+// ---------- S2-16 直接选单篇条目文件夹时封面/美术仍能关联 ----------
+check('S2-16：上传页按条目根目录关联图片，直接选单篇文件夹不丢 cover', () => {
+  const up = readFileSync(join(ROOT, 'web/assets/resource-upload-app.js'), 'utf8');
+  const html = readFileSync(join(ROOT, 'web/upload/resource/index.html'), 'utf8');
+  assert.ok(up.includes('function entryDirOf') && up.includes('function belongsToDir'), '缺条目根目录解析/归属判定');
+  assert.ok(up.includes("parts.slice(0, i + 2).join('/')"), '选 entries/ 时须截到 <slug>');
+  assert.ok(up.includes('return parts[0] ||'), '直接选单篇文件夹时须取顶层目录名');
+  assert.ok(up.includes('sort((a, b) => b.dir.length - a.dir.length)'), '多条目须长根优先');
+  assert.ok(up.includes('parents.find((p) => belongsToDir(dir, p.dir))'), '图片须按根目录归属关联');
+  assert.ok(html.includes('直接选单篇条目文件夹'), '页面须明示支持单篇文件夹选法');
+});
+
+// ---------- S2-17 资源管理台按钮态与模组管理台对齐 ----------
+check('S2-17：上架/下架按钮常驻，按状态只亮一个（对齐模组管理台）', () => {
+  const ad = readFileSync(join(ROOT, 'web/assets/resource-admin-app.js'), 'utf8');
+  const html = readFileSync(join(ROOT, 'web/upload/resource/admin.html'), 'utf8');
+  assert.ok(ad.includes("import { canPublish, canUnpublish } from '../../shared/admin.js'"), '按钮态须复用 shared 唯一口径');
+  assert.ok(ad.includes('data-status="published"${pubDisabled}') && ad.includes('data-status="draft"${unDisabled}'), '两按钮须常驻并各带 disabled 态');
+  assert.ok(ad.includes('if (!btn || btn.disabled) return;'), '灰按钮不得触发写口');
+  assert.ok(html.includes('button:disabled'), '灰按钮须有可见样式');
+});
+
+// ---------- S2-18 布尔字段在展示层中文化，不改中性 JSON ----------
+check('S2-18：fields 里的布尔值展示为「是 / 否」，不裸显 true / false', () => {
+  const app = readFileSync(join(ROOT, 'web/assets/resource-app.js'), 'utf8');
+  assert.ok(app.includes('function valueText(v)'), '缺统一值格式化');
+  assert.ok(app.includes("if (typeof v === 'boolean') return v ? '是' : '否';"), '布尔须中文化');
+  assert.ok(app.includes('escapeHtml(valueText(v))'), '标量渲染须走中文化');
+});
+
 // ---------- 汇总 ----------
 console.log(`\n=== 通过 ${results.length} 项断言 ===`);
 console.log(`
 沙盒已验：
   · 单元测试 npm test（契约 / 路径 / 依赖解析 / 单文件同名显式跳过 / 封面落条目根 / xmind 格式判定 / 成本闸门 / fail-closed / 一键熔断 / W2-b 更新模式唯一口径）
-  · 本冒烟 ${results.length} 项：三区输入 → 剥顶层 → R2 key 格局 → 单文件同名显式跳过 → 封面并入 → Worker return await 静态审计 → 上传页版式回归 → W2-b 勾选项 / schema / token / Worker 双侧校验 / D-01 断言分叉 → **W2-c ① 管理台受保护路由 / 全量列表 / 上架只改 status / 五列与按钮态 / 草稿预览壳 / 前台零改动** → **W2-c ② 下架只改 status / 卡片 -1 行为断言 / 上架下架互斥 / 预览与条目页新标签打开** → **W2-c ③ 删除手打 slug 确认 / 先清文件后删卡 / 失败可重试 / 删后同 slug 可再用 / 顶部静态校准模块 / 先对齐账本再写快照 / 不自动跑白名单 / R9 校准真删孤儿对象、不登记孤儿值 / R10 只翻 modules/ 前缀、前缀外不碰、本项目门槛 5GB** → **S2-15 后台四页互链与两条资源管理台路径** → 依赖逐项断言 → 两代 xmind 出图 → 成本闸门 → 反模式静态审计
+  · 本冒烟 ${results.length} 项：三区输入 → 剥顶层 → R2 key 格局 → 单文件同名显式跳过 → 封面并入 → Worker return await 静态审计 → 上传页版式回归 → W2-b 勾选项 / schema / token / Worker 双侧校验 / D-01 断言分叉 → **W2-c ① 管理台受保护路由 / 全量列表 / 上架只改 status / 五列与按钮态 / 草稿预览壳 / 前台零改动** → **W2-c ② 下架只改 status / 卡片 -1 行为断言 / 上架下架互斥 / 预览与条目页新标签打开** → **W2-c ③ 删除手打 slug 确认 / 先清文件后删卡 / 失败可重试 / 删后同 slug 可再用 / 顶部静态校准模块 / 先对齐账本再写快照 / 不自动跑白名单 / R9 校准真删孤儿对象、不登记孤儿值 / R10 只翻 modules/ 前缀、前缀外不碰、本项目门槛 5GB** → **S2-15 后台四页互链与两条资源管理台路径 / S2-16 单篇文件夹封面关联 / S2-17 资源按钮态对齐 / S2-18 布尔字段中文化** → 依赖逐项断言 → 两代 xmind 出图 → 成本闸门 → 反模式静态审计
   · Worker TypeScript 类型检查、Worker bundle 体积、前端 vendor 产物语法
 
 只能真机 / 用户本地验（见档案 §0.6）：

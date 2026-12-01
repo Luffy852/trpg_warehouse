@@ -38,12 +38,24 @@ function isCandidate(file) {
   return /^cover\.png$/i.test(file.name) || /^art-\d+\.png$/i.test(file.name);
 }
 
-// 从 webkitRelativePath 取「条目目录名」：entries/<slug>/... → slug。
-function slugFromPath(file) {
+// 从 webkitRelativePath 取「条目根目录」，用于把图片关联到同一篇 JSON。
+// 支持三种选法：
+//   ① 选 entries/ 目录：entries/<slug>/... → entries/<slug>
+//   ② 直接选单篇条目文件夹：<slug>/... → <slug>   ← 实测用户常用选法
+//   ③ 散选文件（无相对路径）：''，全部视为同一虚拟根
+function entryDirOf(file) {
   const parts = String(file.webkitRelativePath || '').split('/').filter(Boolean);
+  parts.pop(); // 去掉文件名
   const i = parts.findIndex((p) => p.toLowerCase() === 'entries');
-  if (i >= 0 && parts[i + 1]) return parts[i + 1];
-  return parts.length > 1 ? parts[parts.length - 2] : '';
+  if (i >= 0) return parts.slice(0, i + 2).join('/');
+  return parts[0] || '';
+}
+
+// 图片所在目录是否属于该 JSON 的条目根；长根优先，避免同名前缀误挂。
+function belongsToDir(dir, root) {
+  if (dir === root) return true;
+  if (!root) return !dir;
+  return dir.startsWith(`${root}/`);
 }
 
 function renderSelection() {
@@ -104,16 +116,17 @@ $('resDir').addEventListener('change', async (event) => {
         bad.push(file);
         continue;
       }
-      parsed.push({ key: keyOf(doc), file, meta, doc, slug: slugFromPath(file) });
+      parsed.push({ key: keyOf(doc), file, meta, doc, dir: entryDirOf(file) });
     } catch {
       bad.push(file);
     }
   }
-  // 图片按父目录 slug 关联到已解析的条目；找不到对应 JSON 的图片跳过并提示。
-  const bySlug = new Map(parsed.map((p) => [p.slug, p]));
+  // 图片按「条目根目录」关联到已解析的 JSON；长根优先，兼容直接选单篇文件夹。
+  const parents = parsed.slice().sort((a, b) => b.dir.length - a.dir.length);
   for (const file of files) {
     if (/\.json$/i.test(file.name)) continue;
-    const parent = bySlug.get(slugFromPath(file));
+    const dir = entryDirOf(file);
+    const parent = parents.find((p) => belongsToDir(dir, p.dir));
     if (!parent) { bad.push(file); continue; }
     const doc = parent.doc;
     if (/^cover\.png$/i.test(file.name)) {

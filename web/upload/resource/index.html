@@ -24,7 +24,7 @@
 <main>
   <section class="section">
     <h2>① 选择上传件</h2>
-    <p class="hint">选择译稿源 <code>entries/</code> 目录（可整选，也可只选若干篇）。页面只收三类交付物：<code>&lt;slug&gt;.json</code> + 可选 <code>assets/cover.png</code> + 可选 <code>assets/art/art-N.png</code>；<code>_work/</code> 底稿自动忽略。<strong>R2 key 与清单都由 JSON 内容自动生成</strong>，图片按同目录篇目自动关联；已上架状态继承保留。</p>
+    <p class="hint">选择译稿源 <code>entries/</code> 目录，或直接选单篇条目文件夹（可整选，也可只选若干篇）。页面只收三类交付物：<code>&lt;slug&gt;.json</code> + 可选 <code>assets/cover.png</code> + 可选 <code>assets/art/art-N.png</code>；<code>_work/</code> 底稿自动忽略。<strong>R2 key 与清单都由 JSON 内容自动生成</strong>，图片按同一条目文件夹自动关联；已上架状态继承保留。</p>
     <div class="field">
       <label for="resDir">条目目录（entries/ 或其中若干篇，含 assets/）</label>
       <input id="resDir" type="file" webkitdirectory directory multiple>

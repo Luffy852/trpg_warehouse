@@ -1,5 +1,6 @@
 // S2 辅助资源库管理台逻辑（独立产物 web/vendor/resource-admin.js）。
 // 读 /api/resource/index（Access）；逐条上架/下架、删除；不批量翻转。
+import { canPublish, canUnpublish } from '../../shared/admin.js';
 import { escapeHtml } from '../../shared/web-utils.js';
 
 const $ = (id) => document.getElementById(id);
@@ -46,6 +47,9 @@ function render() {
     .map((e) => {
       const isPub = e.status === 'published';
       const statusClass = isPub ? 'badge ok' : 'badge';
+      // 与模组管理台对齐：两个按钮常驻，按状态只亮一个（disabled 不触发点击）。
+      const pubDisabled = canPublish(e.status) ? '' : ' disabled';
+      const unDisabled = canUnpublish(e.status) ? '' : ' disabled';
       return `<tr data-id="${escapeHtml(e.id)}">
         <td><code>${escapeHtml(e.id)}</code></td>
         <td>${escapeHtml(e.title_zh || e.title_en || '')}</td>
@@ -54,7 +58,8 @@ function render() {
         <td><span class="${statusClass}">${escapeHtml(e.status)}</span></td>
         <td class="ops">
           <a class="open-link" href="${e.status === 'published' ? '/resource/detail.html' : '/upload/resource/preview.html'}?id=${encodeURIComponent(e.id)}" target="_blank" rel="noopener">${e.status === 'published' ? '条目页' : '预览页'}</a>
-          <button type="button" data-act="status" data-status="${isPub ? 'draft' : 'published'}">${isPub ? '下架' : '上架'}</button>
+          <button type="button" data-act="status" data-status="published"${pubDisabled}>上架</button>
+          <button type="button" data-act="status" data-status="draft"${unDisabled}>下架</button>
           <button type="button" data-act="delete" class="danger">删除</button>
         </td>
       </tr>`;
@@ -87,7 +92,7 @@ async function act(id, action, status) {
 
 $('adminTable').addEventListener('click', (event) => {
   const btn = event.target.closest('button[data-act]');
-  if (!btn) return;
+  if (!btn || btn.disabled) return;
   const tr = btn.closest('tr[data-id]');
   if (!tr) return;
   act(tr.dataset.id, btn.dataset.act, btn.dataset.status);

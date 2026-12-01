@@ -163,21 +163,28 @@ function fieldLabel(key) {
   return FIELD_LABEL[key] || String(key).replace(/_/g, ' ');
 }
 
+// 结构化数据里的布尔值是中性载体（如 requires_attunement: true），展示层才转成中文。
+// 不改 YAML / JSON：它们要保留给检索与下游程序使用。
+function valueText(v) {
+  if (typeof v === 'boolean') return v ? '是' : '否';
+  return String(v ?? '');
+}
+
 // 标量 / list / dict 通用值渲染：list → <ul>，dict → 内嵌键值行。
 function fieldValueHtml(v) {
   if (Array.isArray(v)) {
     if (!v.length) return '';
     if (v.every((x) => x && typeof x === 'object' && !Array.isArray(x))) {
       // [{name,text}] → 带小标题的段落（特质 / 动作 / 反应）
-      return v.map((x) => `<p><b>${escapeHtml(String(x.name || ''))}：</b>${escapeHtml(String(x.text || ''))}</p>`).join('');
+      return v.map((x) => `<p><b>${escapeHtml(String(x.name || ''))}：</b>${escapeHtml(valueText(x.text))}</p>`).join('');
     }
-    return `<ul class="entry-list">${v.map((x) => `<li>${escapeHtml(String(x))}</li>`).join('')}</ul>`;
+    return `<ul class="entry-list">${v.map((x) => `<li>${escapeHtml(valueText(x))}</li>`).join('')}</ul>`;
   }
   if (v && typeof v === 'object') {
     return `<div class="field-sub">${Object.entries(v).map(([k, x]) =>
-      `<span class="field-sub__kv"><b>${escapeHtml(fieldLabel(k))}</b> ${escapeHtml(String(x))}</span>`).join('')}</div>`;
+      `<span class="field-sub__kv"><b>${escapeHtml(fieldLabel(k))}</b> ${escapeHtml(valueText(x))}</span>`).join('')}</div>`;
   }
-  return escapeHtml(String(v));
+  return escapeHtml(valueText(v));
 }
 
 // 生物数据卡：核心数值 + 六维属性表 + 特质/动作/反应分区（主控台 statblock 标准格式）。
