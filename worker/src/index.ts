@@ -21,7 +21,17 @@ import {
   findDuplicateNames,
   buildUploadPlan,
   MODULE_KEY_PREFIX,
+  RESOURCE_KEY_PREFIX,
+  RESOURCE_INDEX_KEY,
 } from '../../shared/paths.js';
+import {
+  isSafeResourceKey,
+  isValidManifest,
+  validateResourceObject,
+  projectedResourceBytes,
+  exceedsResourceCap,
+  RESOURCE_BUDGET_BYTES,
+} from '../../shared/resource.js';
 import { extractReferences, buildAvailableSet, findMissingDeps } from '../../shared/deps.js';
 import {
   readCostGuards,
@@ -100,6 +110,26 @@ export default {
         return await handleFinalize(request, env);
       }
       if (path === '/api/download' && request.method === 'GET') return await handleDownload(url, env);
+
+      // ── S2 辅助资源子系统（additive，全部在 /api/resource/* 受保护 path 下）──
+      // 索引真值＝resource/index.json（无 D1）；写口 O(1) 读清单算 2GB 账本，fail-closed。
+      // 前缀隔离：只碰 resource/；绝不调用 listAdminBucketObjects / 不碰 modules/。
+      if (path === '/api/resource/index' && request.method === 'GET') {
+        await requireAccess(request, env);
+        return await handleResourceIndex(env);
+      }
+      if (path === '/api/resource/upload' && request.method === 'POST') {
+        await requireAccess(request, env);
+        return await handleResourceUpload(request, env);
+      }
+      if (path === '/api/resource/status' && request.method === 'POST') {
+        await requireAccess(request, env);
+        return await handleResourceStatus(request, env);
+      }
+      if (path === '/api/resource/delete' && request.method === 'POST') {
+        await requireAccess(request, env);
+        return await handleResourceDelete(request, env);
+      }
 
       // 首页 / 条目页 / 预览页 / CSS / vendor JS 全部走边缘静态直出
       return env.ASSETS.fetch(request);
@@ -834,6 +864,222 @@ async function handleFinalize(request: Request, env: Env): Promise<Response> {
     objectCount: payload.keys.length,
     totalBytes: actual.actualTotalBytes,
   });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// S2 辅助资源子系统：清单写口（additive，与 S1 的 D1 / 预签名 / 预留量完全隔离）
+// 索引真值＝resource/index.json；所有写口先读清单、O(1) 算账、fail-closed、零定时遍历。
+// ═══════════════════════════════════════════════════════════════════════════
+
+// 读清单：不存在时给空清单（首次上传前）；形状不可信 → 503（fail-closed 方向）。
+async function readResourceManifest(env: Env): Promise<{ manifest: any; exists: boolean }> {
+  const obj = await env.ASSETS_BUCKET.get(RESOURCE_INDEX_KEY);
+  if (!obj) {
+    return { manifest: { schema_version: 2, kind: 's2-resource-index', entries: [], total_bytes: 0 }, exists: false };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await obj.text());
+  } catch {
+    throw new Error('MANIFEST_UNREADABLE');
+  }
+  if (!isValidManifest(parsed)) throw new Error('MANIFEST_INVALID');
+  return { manifest: parsed, exists: true };
+}
+
+// 重写清单并写后读回校验（索引真值唯一，无第二份）。
+async function writeResourceManifest(env: Env, manifest: any): Promise<void> {
+  const text = JSON.stringify(manifest);
+  await env.ASSETS_BUCKET.put(RESOURCE_INDEX_KEY, text, {
+    httpMetadata: { contentType: 'application/json; charset=utf-8' },
+  });
+  const check = await env.ASSETS_BUCKET.get(RESOURCE_INDEX_KEY);
+  if (!check || (await check.text()) !== text) throw new Error('MANIFEST_VERIFY_FAILED');
+}
+
+async function handleResourceIndex(env: Env): Promise<Response> {
+  try {
+    const { manifest } = await readResourceManifest(env);
+    return json({ ok: true, manifest });
+  } catch (err) {
+    console.error('[resource] index read failed', err);
+    return json({ error: '清单读取失败（fail-closed）', code: 'MANIFEST_UNREADABLE' }, 503);
+  }
+}
+
+// 批量上传：body = { objects:[{ key, data(base64), bytes? }] }。
+// 每个对象先做前缀隔离 + 单对象校验；合计 incoming 过 2GB 闸门才写；清单不随对象写覆盖。
+async function handleResourceUpload(request: Request, env: Env): Promise<Response> {
+  if (!isWritesEnabled(env)) {
+    return json({ error: '写口已熔断，暂停资源上传（成本保护）', code: 'WRITES_DISABLED' }, 503);
+  }
+  const body = (await request.json().catch(() => null)) as
+    { objects?: Array<{ key?: string; data?: string; bytes?: number }> } | null;
+  if (!body || !Array.isArray(body.objects) || body.objects.length === 0) {
+    return json({ error: '缺少 objects', code: 'BAD_REQUEST' }, 400);
+  }
+
+  let current: { manifest: any; exists: boolean };
+  try {
+    current = await readResourceManifest(env);
+  } catch {
+    return json({ error: '清单不可信，拒绝写入（fail-closed）', code: 'MANIFEST_UNREADABLE' }, 503);
+  }
+
+  // 解码 + 逐对象校验；bytes 以实际解码长度为准，不信客户端声明。
+  // 整包上传时 index.json 是清单本身：先解析校验为 manifest，单独验账本。
+  const prepared: Array<{ key: string; bytes: Uint8Array }> = [];
+  let incoming = 0;
+  let uploadedManifest: any = null;
+  for (const raw of body.objects) {
+    const key = String(raw?.key ?? '');
+    if (!isSafeResourceKey(key, true)) {
+      return json({ error: `key 不在 resource/ 安全前缀内：${key}`, code: 'UNSAFE_KEY' }, 400);
+    }
+    let bytes: Uint8Array;
+    try {
+      const bin = atob(String(raw?.data ?? ''));
+      bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    } catch {
+      return json({ error: '对象 data 不是合法 base64', code: 'BAD_OBJECT' }, 400);
+    }
+    const bad = validateResourceObject({ key, bytes: bytes.byteLength });
+    if (bad) return json({ error: bad, code: 'BAD_OBJECT' }, 400);
+    incoming += bytes.byteLength;
+    prepared.push({ key, bytes });
+    if (key === RESOURCE_INDEX_KEY) {
+      try {
+        const parsed = JSON.parse(new TextDecoder().decode(bytes));
+        if (!isValidManifest(parsed)) throw new Error('shape');
+        uploadedManifest = parsed;
+      } catch {
+        return json({ error: 'index.json 不是合法清单（fail-closed）', code: 'MANIFEST_INVALID' }, 400);
+      }
+    }
+  }
+
+  // 账本：整包上传用清单自身聚合；增量上传用「存量清单 + incoming」。
+  // 若上传的是全量清单且键不重复，用清单的 total_bytes 当 projected，避免把清单元数据重复计入。
+  const projected = uploadedManifest
+    ? uploadedManifest.entries.reduce((sum: number, e: any) => sum + e.bytes, 0)
+    : projectedResourceBytes(current.manifest, incoming);
+  if (exceedsResourceCap(projected, RESOURCE_BUDGET_BYTES)) {
+    return json(
+      { error: '资源库 2GB 预算闸门拒绝本次写入', code: 'QUOTA_EXCEEDED', projected, budget: RESOURCE_BUDGET_BYTES },
+      413,
+    );
+  }
+
+  const written: string[] = [];
+  const failed: string[] = [];
+  for (const obj of prepared) {
+    try {
+      await env.ASSETS_BUCKET.put(obj.key, obj.bytes);
+      written.push(obj.key);
+    } catch {
+      failed.push(obj.key);
+    }
+  }
+  // 部分失败：对象可能残留，但公开页读的是清单 → 未写清单前不会出现半套数据。
+  if (failed.length) {
+    return json(
+      { ok: false, error: '部分对象写入失败，清单未更新，可重传', code: 'PARTIAL_UPLOAD', written, failed },
+      409,
+    );
+  }
+  // 写后读回校验清单（仅当本批含清单）。
+  if (uploadedManifest) {
+    const check = await env.ASSETS_BUCKET.get(RESOURCE_INDEX_KEY);
+    if (!check) return json({ error: '清单写后读回失败', code: 'MANIFEST_VERIFY_FAILED' }, 500);
+  }
+
+  return json({
+    ok: true,
+    written: written.length,
+    incomingBytes: incoming,
+    manifestMode: uploadedManifest ? 'replaced' : 'appended-only-objects',
+  });
+}
+
+// 清单条目上下架：唯一写清单的入口（字节账不变，只翻 status）。
+async function handleResourceStatus(request: Request, env: Env): Promise<Response> {
+  if (!isWritesEnabled(env)) {
+    return json({ error: '写口已熔断，暂停上架操作（成本保护）', code: 'WRITES_DISABLED' }, 503);
+  }
+  const body = (await request.json().catch(() => null)) as
+    { id?: string; status?: string } | null;
+  const id = String(body?.id ?? '');
+  const status = String(body?.status ?? '');
+  if (!id || (status !== 'draft' && status !== 'published')) {
+    return json({ error: 'id 或 status 不合法', code: 'BAD_REQUEST' }, 400);
+  }
+  let current: { manifest: any; exists: boolean };
+  try {
+    current = await readResourceManifest(env);
+  } catch {
+    return json({ error: '清单不可信，拒绝写入（fail-closed）', code: 'MANIFEST_UNREADABLE' }, 503);
+  }
+  const idx = current.manifest.entries.findIndex((e: any) => e.id === id);
+  if (idx < 0) return json({ error: '条目不存在', code: 'NOT_FOUND' }, 404);
+  const previousStatus = current.manifest.entries[idx].status;
+  current.manifest.entries[idx].status = status;
+  // 账本不因上下架变化；写后由 writeResourceManifest 做读回校验。
+  try {
+    await writeResourceManifest(env, current.manifest);
+  } catch {
+    return json({ error: '清单写后校验失败', code: 'MANIFEST_VERIFY_FAILED' }, 500);
+  }
+  return json({ ok: true, id, previousStatus, status, verified: true });
+}
+
+// 删除：只删 resource/ 前缀下的条目 JSON + 封面（按已知 key 精确删，不列举桶），再重算清单。
+async function handleResourceDelete(request: Request, env: Env): Promise<Response> {
+  if (!isWritesEnabled(env)) {
+    return json({ error: '写口已熔断，暂停删除（成本保护）', code: 'WRITES_DISABLED' }, 503);
+  }
+  const body = (await request.json().catch(() => null)) as { id?: string } | null;
+  const id = String(body?.id ?? '');
+  if (!id) return json({ error: '缺少 id', code: 'BAD_REQUEST' }, 400);
+  let current: { manifest: any; exists: boolean };
+  try {
+    current = await readResourceManifest(env);
+  } catch {
+    return json({ error: '清单不可信，拒绝写入（fail-closed）', code: 'MANIFEST_UNREADABLE' }, 503);
+  }
+  const idx = current.manifest.entries.findIndex((e: any) => e.id === id);
+  if (idx < 0) return json({ error: '条目不存在', code: 'NOT_FOUND' }, 404);
+  const entry = current.manifest.entries[idx];
+  // key 由清单字段给出，逐条过前缀断言，绝不拼出 resource/ 以外的 key。
+  // 【美术资产接口预留】entry.cover / entry.keys 当前不产出（纯文本阶段），
+  // 保留候选逻辑以便未来 skill 产出 assets/art/ 多资产后直接复用；无字段时自然跳过。
+  const candidates: string[] = [];
+  if (typeof entry.json === 'string') candidates.push(entry.json);
+  if (typeof entry.cover === 'string') candidates.push(entry.cover);
+  if (Array.isArray(entry.keys)) candidates.push(...entry.keys);
+  const keys = candidates.filter((k: string) => isSafeResourceKey(k, false));
+  const failed: string[] = [];
+  for (const key of keys) {
+    try {
+      await env.ASSETS_BUCKET.delete(key);
+    } catch {
+      failed.push(key);
+    }
+  }
+  if (failed.length) {
+    return json({ ok: false, error: '部分对象删除失败，清单未改，可重试', code: 'PARTIAL_DELETE', failed }, 409);
+  }
+  current.manifest.entries.splice(idx, 1);
+  current.manifest.total_bytes = current.manifest.entries.reduce(
+    (sum: number, e: any) => sum + (Number.isSafeInteger(e.bytes) ? e.bytes : 0),
+    0,
+  );
+  try {
+    await writeResourceManifest(env, current.manifest);
+  } catch {
+    return json({ error: '清单写后校验失败', code: 'MANIFEST_VERIFY_FAILED' }, 500);
+  }
+  return json({ ok: true, id, deletedKeys: keys.length, verified: true });
 }
 
 // 解析失败时的「下载原文件」兜底：Content-Disposition 触发下载，不留白屏。

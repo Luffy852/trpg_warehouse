@@ -23,6 +23,11 @@ const jobs = [
   ['web/assets/mindmap-app.js', 'web/vendor/mindmap.js'],
   ['web/assets/upload-app.js', 'web/vendor/upload.js'],
   ['web/assets/admin-app.js', 'web/vendor/admin.js'],
+  // S2 辅助资源子系统：独立源码与产物，不复用 S1 的 site.js（前台零改动）
+  ['web/assets/resource-app.js', 'web/vendor/resource.js'],
+  ['web/assets/resource-upload-app.js', 'web/vendor/resource-upload.js'],
+  ['web/assets/resource-admin-app.js', 'web/vendor/resource-admin.js'],
+  ['web/assets/resource-gallery-app.js', 'web/vendor/resource-gallery.js'],
 ];
 
 mkdirSync(resolve(root, 'web/vendor'), { recursive: true });

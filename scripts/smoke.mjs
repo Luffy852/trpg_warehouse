@@ -25,7 +25,20 @@ import {
   skipSingleFileDuplicates,
   mergeCoverFile,
   encodeKeyPath,
+  RESOURCE_KEY_PREFIX,
+  RESOURCE_INDEX_KEY,
+  buildResourceEntryKey,
+  buildResourceCoverKey,
 } from '../shared/paths.js';
+import {
+  isSafeResourceKey,
+  isValidManifest,
+  manifestBytes,
+  projectedResourceBytes,
+  exceedsResourceCap,
+  RESOURCE_BUDGET_BYTES,
+  validateResourceObject,
+} from '../shared/resource.js';
 import { escapeHtml, encodeRelative } from '../shared/web-utils.js';
 import { extractReferences, buildAvailableSet, findMissingDeps } from '../shared/deps.js';
 import {
@@ -1370,6 +1383,256 @@ check('W3 先红后绿：回退 5 列 / 3:4 / 新标签 / 返回按钮 / 两组�
   );
   assert.ok(w3css.includes('.section > h3 {') && !w3css.includes('.section h3 {'), 'R10 还原后应变绿');
   assert.ok(siteApp.includes('target="_blank" rel="noopener"') && mmApp.includes('mind.scaleFit?.()'));
+});
+
+// ---------- S2 辅助资源子系统：前缀隔离 + 双账本（additive）----------
+check('S2-2：RESOURCE_KEY_PREFIX 与 S1 前缀平级；条目/封面 key 全落 resource/ 前缀', () => {
+  assert.equal(RESOURCE_KEY_PREFIX, 'resource/');
+  assert.equal(RESOURCE_INDEX_KEY, 'resource/index.json');
+  assert.equal(buildResourceEntryKey('dnd', 'gemcrust-cookies'), 'resource/dnd/gemcrust-cookies.json');
+  assert.equal(buildResourceCoverKey('dnd', 'gemcrust-cookies'), 'resource/dnd/covers/gemcrust-cookies.webp');
+  // S1 前缀不漂移
+  assert.equal(MODULE_KEY_PREFIX, 'modules/');
+  assert.ok(!buildResourceEntryKey('dnd', 'x').startsWith(MODULE_KEY_PREFIX));
+});
+
+check('S2-2 前缀隔离：resource/ 外一律拒；删除入口拒清单 key；路径注入被挡', () => {
+  assert.equal(isSafeResourceKey('resource/dnd/a.json'), true);
+  assert.equal(isSafeResourceKey('resource/index.json'), true, '整包上传允许清单');
+  assert.equal(isSafeResourceKey('resource/index.json', false), false, '删除时清单不可当条目');
+  for (const bad of [
+    'modules/a/index.html', 'robots.txt', 'resource/', 'resource//dnd/a.json',
+    'resource/../modules/a', 'resource/dnd/..\\a', 'resource/dnd/a.json\0', '',
+  ]) {
+    assert.equal(isSafeResourceKey(bad), false, `不安全 key 应拒：${JSON.stringify(bad)}`);
+  }
+});
+
+check('S2-2 2GB 账本 fail-closed：清单不可信 / bytes 不可信 / 超预算一律拒', () => {
+  const good = { entries: [{ id: 'a', bytes: 100, status: 'draft' }, { id: 'b', bytes: 200, status: 'published' }] };
+  assert.equal(isValidManifest(good), true);
+  assert.equal(manifestBytes(good), 300);
+  assert.equal(projectedResourceBytes(good, 50), 350);
+  assert.equal(exceedsResourceCap(350), false);
+  assert.equal(exceedsResourceCap(RESOURCE_BUDGET_BYTES + 1), true);
+  // fail-closed
+  assert.equal(isValidManifest({ entries: [{ id: 'a', bytes: -1 }] }), false);
+  assert.equal(isValidManifest({ entries: [{ id: 'a', bytes: 1, status: 'weird' }] }), false);
+  assert.equal(isValidManifest(null), false);
+  assert.equal(Number.isFinite(manifestBytes({ entries: [{ id: 'x', bytes: NaN }] })), false);
+  assert.equal(Number.isFinite(projectedResourceBytes(good, NaN)), false);
+  assert.equal(exceedsResourceCap(NaN), true);
+  assert.equal(exceedsResourceCap(100, NaN), true, '预算不可信也拒');
+});
+
+check('S2-2 单对象保护上限 8MB；bytes 以实际为准', () => {
+  assert.equal(validateResourceObject({ key: 'resource/dnd/a.json', bytes: 100 }), null);
+  assert.ok(validateResourceObject({ key: 'resource/dnd/a.json', bytes: 9 * 1024 * 1024 }));
+  assert.ok(validateResourceObject({ key: 'modules/a', bytes: 1 }));
+});
+
+check('S2-2 Worker 四个资源写口全在 /api/resource/*、显式 requireAccess、return await', () => {
+  const src = readFileSync(join(ROOT, 'worker/src/index.ts'), 'utf8');
+  for (const ep of ['index', 'upload', 'status', 'delete']) {
+    assert.ok(src.includes(`path === '/api/resource/${ep}'`), `缺端点 /api/resource/${ep}`);
+    const seg = src.slice(src.indexOf(`path === '/api/resource/${ep}'`));
+    assert.ok(seg.slice(0, 200).includes('requireAccess(request, env)'), `${ep} 未过 Access`);
+    assert.ok(seg.slice(0, 260).includes('return await handleResource'), `${ep} 未 return await`);
+  }
+  // 不碰 S1 的列举 helper / D1 表（前缀隔离核心）；只扫代码行，注释里的说明不算
+  const resourceHandlers = src.slice(
+    src.indexOf('// S2 辅助资源子系统：清单写口'),
+    src.indexOf('async function handleDownload('),
+  );
+  const codeLines = resourceHandlers
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('//') && !l.startsWith('*') && !l.startsWith('/*'));
+  const body = codeLines.join('\n');
+  assert.ok(!body.includes('listAdminBucketObjects'), 'S2 写口不得调用 S1 列举 helper');
+  assert.ok(!body.includes('env.DB'), 'S2 写口不得碰 D1');
+  assert.ok(!body.includes('modules/'), 'S2 写口不得出现 modules/ 前缀');
+  assert.ok(!body.includes('.list('), 'S2 写口不得翻桶');
+});
+
+// ---------- S2-3 静态页（additive，S1 前台零改动）----------
+check('S2-3：S2 公开页与独立前端产物存在；不放 run_worker_first', () => {
+  const read = (p) => readFileSync(join(ROOT, p), 'utf8');
+  const home = read('web/resource/index.html');
+  const detail = read('web/resource/detail.html');
+  const app = read('web/assets/resource-app.js');
+  const css = read('web/assets/resource.css');
+  const bundle = read('web/vendor/resource.js');
+  const toml = read('wrangler.toml');
+  assert.ok(home.includes('data-page="resource-home"') && home.includes('/vendor/resource.js'));
+  assert.ok(detail.includes('data-page="resource-detail"') && detail.includes('/vendor/resource.js'));
+  assert.ok(css.includes('.res-grid') && css.includes('.res-card'));
+  assert.ok(bundle.length > 1000, 'resource.js 产物非空');
+  // 公开页不进 Worker：run_worker_first 仍只有 /api/* 与 /upload（S1 原样）
+  assert.ok(!toml.includes('/resource'), '公开页不得进 run_worker_first');
+  assert.ok(toml.includes('"/api/*"') && toml.includes('"/upload/*"'));
+});
+
+check('S2-3：五类分组 + 小卡片高密度 + 搜索 + published 过滤', () => {
+  const app = readFileSync(join(ROOT, 'web/assets/resource-app.js'), 'utf8');
+  for (const g of ['装备与道具', '消耗品', '状态与效应', 'NPC与伙伴', '机制与随机表']) {
+    assert.ok(app.includes(g), `缺五类分组：${g}`);
+  }
+  assert.ok(app.includes("status !== 'published'"), '公开页必须过滤 draft');
+  assert.ok(app.includes("getElementById('resource-search')"), '缺搜索框绑定');
+  assert.ok(app.includes('searchBlob'), '搜索须覆盖别名/标签');
+  const css = readFileSync(join(ROOT, 'web/assets/resource.css'), 'utf8');
+  assert.ok(css.includes('repeat(4, minmax(0, 1fr))'), '小卡片 4 列高密度');
+  assert.ok(css.includes('--group-color') && css.includes('.res-card__bar'), '五类色条存在');
+});
+
+check('S2-3：骰表按 tables[].id 深链、可掷、trigger 不当键；S1 首页只加入口卡', () => {
+  const app = readFileSync(join(ROOT, 'web/assets/resource-app.js'), 'utf8');
+  assert.ok(app.includes('res-tbl-${table.id}'), '深链必须按 tables[].id');
+  assert.ok(app.includes('roll-btn') && app.includes('rollDice'), '缺掷骰按钮/解析');
+  assert.ok(!app.includes('byTrigger'), 'trigger 会重复，不得当键');
+  assert.ok(app.includes("location.hash") && app.includes('scrollIntoView'), '缺深链定位');
+  const home = readFileSync(join(ROOT, 'web/index.html'), 'utf8');
+  assert.ok(home.includes('href="/resource"'), 'S1 首页缺资源库入口卡');
+  // S1 的 app.js / site.css 未改：入口卡用内联样式，不引入 resource.css
+  assert.ok(!home.includes('resource.css'), 'S1 首页不得引入 S2 样式');
+  const build = readFileSync(join(ROOT, 'scripts/build-web.mjs'), 'utf8');
+  assert.ok(build.includes("'web/assets/resource-app.js', 'web/vendor/resource.js'"));
+});
+
+// ---------- S2-4 卡片改纯文字 block（用户二选一拍板；详情页同步去封面）----------
+check('S2-4：公开页卡片保持纯文字 block（详情页封面按 S2-13 上传内容恢复）', () => {
+  const app = readFileSync(join(ROOT, 'web/assets/resource-app.js'), 'utf8');
+  assert.ok(!app.includes('res-card__art'), '卡片不得再渲染封面 <img>');
+  assert.ok(!app.includes('res-card__cover'), '卡片不得再有封面容器');
+  // S2-13 起详情页按清单 assets.cover 恢复封面（上传时传了才显示），卡片仍纯文字。
+  assert.ok(app.includes('res-card__bar') && app.includes('res-detail-head__bar'), '五类色条须在卡片与详情页均出现');
+  assert.ok(app.includes('GROUP_CLASS') && app.includes('g-mechanic'), '五类须映射到独立色条 class');
+  const css = readFileSync(join(ROOT, 'web/assets/resource.css'), 'utf8');
+  assert.ok(!css.includes('56px') && !css.includes('132px'), '封面尺寸样式须清除');
+  assert.ok((css.match(/--group-color:/g) || []).length === 5, '五类各有一条色值');
+});
+
+// ---------- S2-6 上传页 + 管理台（additive，S1 /upload 页与管理台不动）----------
+check('S2-6：资源上传页与管理台存在，走 /api/resource/* 四个端点', () => {
+  const upHtml = readFileSync(join(ROOT, 'web/upload/resource/index.html'), 'utf8');
+  const adHtml = readFileSync(join(ROOT, 'web/upload/resource/admin.html'), 'utf8');
+  assert.ok(upHtml.includes('webkitdirectory') && upHtml.includes('vendor/resource-upload.js'), '上传页须选目录且引独立产物');
+  assert.ok(adHtml.includes('vendor/resource-admin.js') && adHtml.includes('href="/upload/resource/"'), '管理台须引独立产物且能返回上传页');
+  const up = readFileSync(join(ROOT, 'web/assets/resource-upload-app.js'), 'utf8');
+  assert.ok(up.includes("/api/resource/upload"), '上传页走 /api/resource/upload');
+  assert.ok(up.includes("function buildManifest(") && up.includes("resource/index.json"), '清单须由上传页自动生成');
+  assert.ok(up.includes("readOnlineManifest") && up.includes("byId.set(e.id, e)"), '清单须以线上为底合并，防增量洗掉');
+  const ad = readFileSync(join(ROOT, 'web/assets/resource-admin-app.js'), 'utf8');
+  assert.ok(ad.includes('/api/resource/index'), '管理台缺清单读取端点');
+  assert.ok(ad.includes('/api/resource/${action}'), '管理台写口须走 /api/resource/${action}');
+  assert.ok(ad.includes("data-act=\"status\"") && ad.includes("data-act=\"delete\""), '须有上架/删除两种动作');
+  assert.ok(ad.includes('window.confirm'), '删除须二次确认');
+  // S1 原件不动
+  const s1up = readFileSync(join(ROOT, 'web/upload/index.html'), 'utf8');
+  assert.ok(s1up.includes('vendor/upload.js'), 'S1 上传页不得被替换');
+  const build = readFileSync(join(ROOT, 'scripts/build-web.mjs'), 'utf8');
+  assert.ok(build.includes("'web/assets/resource-upload-app.js', 'web/vendor/resource-upload.js'"), '缺上传页构建 job');
+  assert.ok(build.includes("'web/assets/resource-admin-app.js', 'web/vendor/resource-admin.js'"), '缺管理台构建 job');
+});
+
+// ---------- S2-7 清单自动生成与接口预留（S2-13 起上传扩为 JSON+图片）----------
+check('S2-7：清单从 JSON 自动生成、管理台无封面列、Worker 预留接口保留', () => {
+  const up = readFileSync(join(ROOT, 'web/assets/resource-upload-app.js'), 'utf8');
+  assert.ok(up.includes("file.name !== 'index.json'"), '清单不手传、自动重建');
+  assert.ok(up.includes('_index_meta') && up.includes('function keyOf('), 'R2 key 与清单须从 JSON 内容推导');
+  const ad = readFileSync(join(ROOT, 'web/assets/resource-admin-app.js'), 'utf8');
+  assert.ok(!ad.includes('<th>封面</th>') && !ad.includes("e.cover ?"), '管理台须无封面列');
+  const paths = readFileSync(join(ROOT, 'shared/paths.js'), 'utf8');
+  assert.ok(paths.includes('buildResourceCoverKey') && paths.includes('美术资产接口预留'), 'Worker 侧预留接口须保留');
+});
+
+// ---------- S2-8 译文 Markdown 渲染（90% 条目 text 含 ###/**/- 标记）----------
+check('S2-8：详情页把译文里的 ###/**粗体**/- 列表渲染为 HTML，不裸显 Markdown', () => {
+  const app = readFileSync(join(ROOT, 'web/assets/resource-app.js'), 'utf8');
+  assert.ok(app.includes('function mdHtml('), '缺轻量 Markdown 渲染函数');
+  assert.ok(app.includes('mdHtml(e.text)') && app.includes('mdHtml(e.flavor)'), 'text 与 flavor 均须走 mdHtml');
+  assert.ok(app.includes('escapeHtml(String(text'), '须先转义再替换标记，防注入');
+  assert.ok(app.includes('<strong>$1</strong>') && app.includes('<ul class="entry-list">'), '缺粗体/列表渲染');
+  const css = readFileSync(join(ROOT, 'web/assets/resource.css'), 'utf8');
+  assert.ok(css.includes('.entry-subhead') && css.includes('.entry-list'), '缺小标题/列表样式');
+});
+
+// ---------- S2-9 管理台跳转 + 清单自动生成（用户四问）----------
+check('S2-9：管理台每行新标签打开条目页；上传页从 JSON 建清单并继承线上条目', () => {
+  const ad = readFileSync(join(ROOT, 'web/assets/resource-admin-app.js'), 'utf8');
+  assert.ok(ad.includes('/resource/detail.html'), '缺正式条目页跳转 URL');
+  assert.ok(ad.includes('/upload/resource/preview.html'), '缺草稿预览壳跳转 URL');
+  assert.ok(ad.includes("e.status === 'published' ? '/resource/detail.html' : '/upload/resource/preview.html'"), '跳转须按状态二态');
+  assert.ok(ad.includes('target="_blank" rel="noopener"'), '跳转须新标签且 noopener');
+  const adHtml = readFileSync(join(ROOT, 'web/upload/resource/admin.html'), 'utf8');
+  assert.ok(adHtml.includes('.open-link'), '缺跳转链接样式');
+  const up = readFileSync(join(ROOT, 'web/assets/resource-upload-app.js'), 'utf8');
+  assert.ok(up.includes('for (const e of incoming) byId.set(e.id, e)'), '清单须以线上为底合并本次条目');
+  assert.ok(up.includes("status: byId.has(d.id) ? byId.get(d.id).status : 'draft'"), 'status 须继承线上');
+  assert.ok(up.includes('function keyOf(doc)'), 'R2 key 须从 JSON 内容推导');
+  const upHtml = readFileSync(join(ROOT, 'web/upload/resource/index.html'), 'utf8');
+  assert.ok(!upHtml.includes('includeIndex'), '不应再有手动上传清单的开关');
+});
+
+// ---------- S2-10 草稿预览壳（对齐模组库 ADMIN 机制）----------
+check('S2-10：/upload/ 受保护壳可读 draft，浏览端仍只渲染 published；管理台二态跳转', () => {
+  const app = readFileSync(join(ROOT, 'web/assets/resource-app.js'), 'utf8');
+  assert.ok(app.includes("const ADMIN = location.pathname.startsWith('/upload/')"), '须按路径判 ADMIN');
+  assert.ok(app.includes("(!ADMIN && meta.status !== 'published')"), 'loadEntry 须只对浏览端过滤 draft');
+  assert.ok(app.includes('res-draft-notice'), '预览壳须有草稿态提示');
+  const shell = readFileSync(join(ROOT, 'web/upload/resource/preview.html'), 'utf8');
+  assert.ok(shell.includes('data-page="resource-detail"') && shell.includes('/vendor/resource.js'), '预览壳须复用同一渲染脚本');
+  assert.ok(shell.includes('返回资源管理台'), '预览壳须能返回管理台');
+  const adHtml = readFileSync(join(ROOT, 'web/upload/resource/admin.html'), 'utf8');
+  assert.ok(adHtml.includes('「预览页」') && !adHtml.includes('因未发布会显示'), '管理台说明须更新为新口径');
+  const adSrc = readFileSync(join(ROOT, 'web/assets/resource-admin-app.js'), 'utf8');
+  assert.ok(adSrc.includes("? '条目页' : '预览页'"), '两态按钮文案须同为三字，避免操作列宽不齐');
+  const css = readFileSync(join(ROOT, 'web/assets/resource.css'), 'utf8');
+  assert.ok(css.includes('.res-draft-notice'), '缺草稿提示条样式');
+});
+
+// ---------- S2-12 数据块结构化渲染 ----------
+check('S2-12：fields 渲染为数据卡（NPC 六维 + 通用字段表）；译文 Markdown 表格正确渲染', () => {
+  const app = readFileSync(join(ROOT, 'web/assets/resource-app.js'), 'utf8');
+  for (const fn of ['statBlockHtml', 'fieldsHtml', 'fieldValueHtml', 'fieldLabel']) {
+    assert.ok(app.includes(`function ${fn}`), `缺渲染函数：${fn}`);
+  }
+  assert.ok(app.includes("entry.kind === 'creature' || f.abilities"), '生物须走数据卡分支');
+  assert.ok(app.includes('ABILITY_LABEL'), '须有六维中文标签映射');
+  assert.ok(app.includes("['str', 'dex', 'con', 'int', 'wis', 'cha']"), '六维顺序须完整');
+  assert.ok(app.includes('isSep') && app.includes('entry-table'), '译文 Markdown 表格须渲染');
+  assert.ok(app.includes('${dataFields}'), '详情页须挂载数据卡区块');
+  assert.ok(app.includes('entry-source-detail') && app.includes('hasDataCard'), '生物原文数据卡须折叠避免重复');
+  const css = readFileSync(join(ROOT, 'web/assets/resource.css'), 'utf8');
+  for (const cls of ['.statblock', '.abtable', '.field-table', '.entry-table']) {
+    assert.ok(css.includes(cls), `缺样式：${cls}`);
+  }
+});
+
+// ---------- S2-13 美术资产接入（封面 + art 入口 + 画廊）----------
+check('S2-13：上传页收 cover/art 并按内容登记清单 assets；详情页封面响应式 + 美术入口；画廊页可放大', () => {
+  const up = readFileSync(join(ROOT, 'web/assets/resource-upload-app.js'), 'utf8');
+  for (const fn of ['coverKeyOf', 'artKeyOf', 'slugFromPath']) {
+    assert.ok(up.includes(`function ${fn}`), `上传页缺函数：${fn}`);
+  }
+  assert.ok(up.includes('row.assets.cover = a.cover') && up.includes('row.assets.art'), '清单 assets 须按实际上传写入');
+  assert.ok(up.includes('/^cover\\.png$/i') && up.includes('/^art-\\d+\\.png$/i'), '须认源侧图片命名');
+  const upHtml = readFileSync(join(ROOT, 'web/upload/resource/index.html'), 'utf8');
+  assert.ok(upHtml.includes('assets/cover.png') && upHtml.includes('art-N.png'), '上传页说明须列图片类型');
+  const app = readFileSync(join(ROOT, 'web/assets/resource-app.js'), 'utf8');
+  assert.ok(app.includes('res-detail-visual') && app.includes('res-detail-layout'), '详情页须有响应式封面容器');
+  assert.ok(app.includes('gallery.html?id=') && app.includes('res-art-entry'), '详情页须有美术资源入口');
+  assert.ok(app.includes("Array.isArray(assets.art)"), '入口须按清单 assets.art 判定');
+  const css = readFileSync(join(ROOT, 'web/assets/resource.css'), 'utf8');
+  assert.ok(css.includes('.res-detail-layout.has-visual') && css.includes('@media (max-width: 860px)'), '封面须响应式');
+  const gal = readFileSync(join(ROOT, 'web/assets/resource-gallery-app.js'), 'utf8');
+  assert.ok(gal.includes('lightbox') && gal.includes('ArrowRight') && gal.includes('Escape'), '画廊须有灯箱与键盘操作');
+  assert.ok(!/art-\$?\{|art-N/.test(gal) || gal.includes('aria-label'), '画廊不显示 art-N 命名');
+  const galHtml = readFileSync(join(ROOT, 'web/resource/gallery.html'), 'utf8');
+  assert.ok(galHtml.includes('galleryGrid') && galHtml.includes('lightboxImg'), '画廊外壳缺 DOM');
+  const build = readFileSync(join(ROOT, 'scripts/build-web.mjs'), 'utf8');
+  assert.ok(build.includes("'web/assets/resource-gallery-app.js', 'web/vendor/resource-gallery.js'"), '缺画廊构建 job');
 });
 
 // ---------- 汇总 ----------

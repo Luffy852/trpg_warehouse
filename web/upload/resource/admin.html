@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>辅助资源库管理台 · TRPG 模组库</title>
+<link rel="stylesheet" href="/assets/site.css">
+<style>
+.row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 10px; }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line); font-size: 12px; }
+.badge.ok { color: var(--ok); border-color: var(--ok); }
+.admin-table td.ops { white-space: nowrap; }
+.admin-table td.ops button, .admin-table td.ops .open-link { margin-right: 6px; }
+.admin-table td.ops .open-link {
+  display: inline-block; padding: 2px 8px; border: 1px solid var(--accent);
+  border-radius: 6px; color: var(--accent-soft); font-size: 12px; text-decoration: none;
+}
+.admin-table td.ops .open-link:hover { background: var(--panel-2); text-decoration: none; }
+.admin-table td.ops button.danger { color: #e07a7a; }
+</style>
+</head>
+<body data-page="resource-admin">
+<header class="site-header">
+  <div class="site-header__inner">
+    <div class="brand"><h1>辅助资源库管理台</h1><span><a href="/upload/resource/">← 返回资源上传页</a> · <a href="/upload/admin.html">模组管理台</a> · <a href="/">浏览端首页</a></span></div>
+    <p class="disclaimer">本页受 Cloudflare Access 保护。上架/下架逐条执行；删除按清单字段精确删对象，不列举 R2 桶。浏览端只显示 published。</p>
+  </div>
+</header>
+<main>
+  <section class="section">
+    <h2>清单概览</h2>
+    <p id="adminSummary" class="hint">正在载入清单…</p>
+    <div class="row">
+      <button id="refreshBtn" type="button">刷新清单</button>
+      <label class="checkbox-row"><input id="showDraft" type="checkbox" checked> 显示 draft</label>
+      <label class="checkbox-row"><input id="showPublished" type="checkbox" checked> 显示 published</label>
+    </div>
+    <p class="hint">「条目页」在新标签页查看正式页；draft 条目点「预览页」进入受保护的预览壳，形态与正式页一致，确认后再上架。draft 数据本身上传后即在公开域，浏览端只是不渲染、不挂书架。</p>
+    <p id="adminStatus" class="hint"></p>
+    <div id="adminTable"></div>
+  </section>
+</main>
+<script type="module" src="/vendor/resource-admin.js"></script>
+</body>
+</html>

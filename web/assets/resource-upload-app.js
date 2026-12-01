@@ -1,0 +1,306 @@
+// S2 辅助资源上传页逻辑（独立产物 web/vendor/resource-upload.js）。
+// 只写 resource/ 前缀；走 /api/resource/upload（Access 保护）；分批、可重传。
+// 【清单自动生成】从所选条目 JSON 的 _index_meta 重建清单，status 从线上继承；
+// 【资产按上传动作判定】选中的 cover.png / art-N.png 按同目录 slug 关联到条目，
+//   R2 key 由 JSON 的 id/system 推导，并写入清单条目的 assets 字段（前端据此决定是否显示封面/美术入口）。
+// 条目 JSON 本身不带 art 引用（源侧口径），这里只读不写。
+import { escapeHtml } from '../../shared/web-utils.js';
+
+const $ = (id) => document.getElementById(id);
+const BATCH_BYTES = 4 * 1024 * 1024; // 单批原始字节上限；base64 后约 5.3MB
+const SYSTEM_DIR = { 'dnd-5e': 'dnd', dnd: 'dnd', coc: 'coc', dh: 'dh', fu: 'fu', other: 'other' };
+const GROUPS = ['装备与道具', '消耗品', '状态与效应', 'NPC与伙伴', '机制与随机表'];
+
+let selected = []; // [{ key, file, meta, doc }] 条目 JSON
+let assets = [];   // [{ key, file, id }] 图片（cover / art-N）
+
+function systemDir(system) {
+  return SYSTEM_DIR[String(system || '').toLowerCase()] || 'other';
+}
+
+// 从 JSON 内容推导 R2 key，与文件名/目录结构无关（本地就地放在 <slug>/<slug>.json）。
+function keyOf(doc) {
+  return `resource/${systemDir(doc.system)}/${String(doc.id)}.json`;
+}
+function coverKeyOf(doc) {
+  return `resource/${systemDir(doc.system)}/covers/${String(doc.id)}.png`;
+}
+function artKeyOf(doc, n) {
+  return `resource/${systemDir(doc.system)}/art/${String(doc.id)}/art-${n}.png`;
+}
+
+// 条目 JSON 与图片：排除 index.json、_work/、superseded/ 等非交付物。
+// 图片只认 cover.png 与 art-N.png（源侧现行命名），其它 png 忽略。
+function isCandidate(file) {
+  const rel = String(file.webkitRelativePath || '');
+  if (rel.indexOf('_work') >= 0 || rel.indexOf('superseded') >= 0) return false;
+  if (/\.json$/i.test(file.name)) return file.name !== 'index.json';
+  return /^cover\.png$/i.test(file.name) || /^art-\d+\.png$/i.test(file.name);
+}
+
+// 从 webkitRelativePath 取「条目目录名」：entries/<slug>/... → slug。
+function slugFromPath(file) {
+  const parts = String(file.webkitRelativePath || '').split('/').filter(Boolean);
+  const i = parts.findIndex((p) => p.toLowerCase() === 'entries');
+  if (i >= 0 && parts[i + 1]) return parts[i + 1];
+  return parts.length > 1 ? parts[parts.length - 2] : '';
+}
+
+function renderSelection() {
+  const list = $('selList');
+  const rows = [
+    ...selected.map((s) => `<div class="file-row"><code>${escapeHtml(s.key)}</code><span>${(s.file.size / 1024).toFixed(1)} KB</span></div>`),
+    ...assets.map((a) => `<div class="file-row"><code>${escapeHtml(a.key)}</code><span>${(a.file.size / 1024).toFixed(1)} KB</span></div>`),
+  ];
+  list.innerHTML = rows.join('');
+  const bytes = [...selected, ...assets].reduce((n, s) => n + s.file.size, 0);
+  const coverN = assets.filter((a) => /\/covers\//.test(a.key)).length;
+  const artN = assets.filter((a) => /\/art\//.test(a.key)).length;
+  $('selInfo').textContent = selected.length
+    ? `已选 ${selected.length} 个条目 JSON / ${coverN} 张封面 / ${artN} 张美术，共 ${(bytes / 1024 / 1024).toFixed(2)} MB；清单将由本页自动生成（status 继承线上，资产入口按实际上传判定）`
+    : '尚未选择。';
+  $('uploadBtn').disabled = selected.length === 0;
+  $('clearBtn').disabled = selected.length === 0 && assets.length === 0;
+}
+
+function readText(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error || new Error('读取文件失败'));
+    reader.readAsText(file);
+  });
+}
+
+function toBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const s = String(reader.result || '');
+      resolve(s.slice(s.indexOf(',') + 1));
+    };
+    reader.onerror = () => reject(reader.error || new Error('读取文件失败'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function b64FromBytes(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+$('resDir').addEventListener('change', async (event) => {
+  const files = Array.from(event.target.files || []).filter(isCandidate);
+  const parsed = [];
+  const imgs = [];
+  const bad = [];
+  for (const file of files) {
+    if (!/\.json$/i.test(file.name)) continue;
+    try {
+      const doc = JSON.parse(await readText(file));
+      const meta = doc._index_meta;
+      if (!doc.id || !meta || !meta.group || !GROUPS.includes(meta.group)) {
+        bad.push(file);
+        continue;
+      }
+      parsed.push({ key: keyOf(doc), file, meta, doc, slug: slugFromPath(file) });
+    } catch {
+      bad.push(file);
+    }
+  }
+  // 图片按父目录 slug 关联到已解析的条目；找不到对应 JSON 的图片跳过并提示。
+  const bySlug = new Map(parsed.map((p) => [p.slug, p]));
+  for (const file of files) {
+    if (/\.json$/i.test(file.name)) continue;
+    const parent = bySlug.get(slugFromPath(file));
+    if (!parent) { bad.push(file); continue; }
+    const doc = parent.doc;
+    if (/^cover\.png$/i.test(file.name)) {
+      imgs.push({ key: coverKeyOf(doc), file, id: doc.id, kind: 'cover' });
+    } else {
+      const m = file.name.match(/^art-(\d+)\.png$/i);
+      if (m) imgs.push({ key: artKeyOf(doc, Number(m[1])), file, id: doc.id, kind: 'art', n: Number(m[1]) });
+    }
+  }
+  selected = parsed;
+  assets = imgs;
+  renderSelection();
+  if (bad.length) {
+    $('statusLine').textContent = `跳过 ${bad.length} 个未关联/不合格文件：${bad.map((x) => x.file.name).join('、')}`;
+  }
+});
+
+$('clearBtn').addEventListener('click', () => {
+  selected = [];
+  assets = [];
+  $('resDir').value = '';
+  $('log').textContent = '';
+  $('statusLine').textContent = '等待选择文件。';
+  renderSelection();
+});
+
+// 读线上清单全文（首次上传读不到 → 空清单）。
+// 以线上条目为底合并本次所选，避免「只传 1 篇就把线上清单替换成 1 条」。
+async function readOnlineManifest() {
+  try {
+    const res = await fetch('/api/resource/index', { cache: 'no-store' });
+    if (!res.ok) return { entries: [] };
+    const data = await res.json();
+    return { entries: Array.isArray(data.manifest?.entries) ? data.manifest.entries : [] };
+  } catch {
+    return { entries: [] };
+  }
+}
+
+// 从所选 JSON 重建清单：线上条目为底，本次条目覆盖/追加；status 继承线上，新条目 draft。
+// assets 由本次实际上传的图片决定：cover key + art key 列表；未传图片则不带 assets（入口不创建）。
+async function buildManifest() {
+  const online = await readOnlineManifest();
+  const byId = new Map(online.entries.filter((e) => e && e.id).map((e) => [e.id, e]));
+  const assetsById = new Map();
+  for (const a of assets) {
+    if (!assetsById.has(a.id)) assetsById.set(a.id, { cover: '', art: [] });
+    const rec = assetsById.get(a.id);
+    if (a.kind === 'cover') rec.cover = a.key;
+    else rec.art.push({ key: a.key, n: a.n });
+  }
+  for (const rec of assetsById.values()) rec.art.sort((a, b) => a.n - b.n);
+  const incoming = selected.map((s) => {
+    const m = s.meta;
+    const d = s.doc;
+    const a = assetsById.get(d.id);
+    const row = {
+      id: d.id,
+      title_zh: d.title_zh || '',
+      title_en: d.title_en || '',
+      summary: d.summary || '',
+      aliases: Array.isArray(d.aliases) ? d.aliases : [],
+      category: d.category || '',
+      group: m.group,
+      series: d.series || '',
+      volume: d.volume || 1,
+      system: d.system || '',
+      tags: Array.isArray(d.tags) ? d.tags : [],
+      json: s.key,
+      entries: m.entries || 0,
+      tables: m.tables || 0,
+      table_rows: m.table_rows || 0,
+      bytes: s.file.size,
+      publisher: m.publisher || '',
+      copyright: m.copyright || '',
+      status: byId.has(d.id) ? byId.get(d.id).status : 'draft',
+    };
+    // 入口判定：只按本次实际上传的图片写入；未传图片的条目不写 assets。
+    if (a) {
+      row.assets = {};
+      if (a.cover) row.assets.cover = a.cover;
+      if (a.art.length) row.assets.art = a.art.map((x) => x.key);
+    }
+    return row;
+  });
+  // 线上为底，本次覆盖/追加（保留未重新上传的条目，避免增量把清单洗掉）。
+  for (const e of incoming) byId.set(e.id, e);
+  const entries = [...byId.values()];
+  entries.sort((a, b) => (a.group < b.group ? -1 : a.group > b.group ? 1 : 0)
+    || String(a.series).localeCompare(String(b.series))
+    || Number(a.volume || 1) - Number(b.volume || 1)
+    || String(a.id).localeCompare(String(b.id)));
+  const byGroup = {};
+  for (const e of entries) byGroup[e.group] = (byGroup[e.group] || 0) + 1;
+  return {
+    schema_version: 2,
+    kind: 's2-resource-index',
+    system_dirs: [...new Set(entries.map((e) => e.json.split('/')[1]))].sort(),
+    counts: {
+      items: entries.length,
+      entries: entries.reduce((n, e) => n + e.entries, 0),
+      tables: entries.reduce((n, e) => n + e.tables, 0),
+      table_rows: entries.reduce((n, e) => n + e.table_rows, 0),
+      by_group: byGroup,
+    },
+    total_bytes: entries.reduce((n, e) => n + e.bytes, 0),
+    budget_bytes: 2 * 1024 * 1024 * 1024,
+    entries,
+  };
+}
+
+function batches(items) {
+  // 清单对象放最后，确保条目先落、清单最后替换（fail-closed 方向）。
+  const ordered = [...items.filter((x) => !x.isManifest), ...items.filter((x) => x.isManifest)];
+  const out = [];
+  let cur = [];
+  let bytes = 0;
+  for (const it of ordered) {
+    if (cur.length && bytes + it.bytes > BATCH_BYTES) {
+      out.push(cur);
+      cur = [];
+      bytes = 0;
+    }
+    cur.push(it);
+    bytes += it.bytes;
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
+
+async function postUpload(objects) {
+  const res = await fetch('/api/resource/upload', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ objects }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) {
+    const err = new Error(data.error || `HTTP ${res.status}`);
+    err.code = data.code;
+    err.detail = data;
+    throw err;
+  }
+  return data;
+}
+
+$('uploadBtn').addEventListener('click', async () => {
+  if (!selected.length) return;
+  $('uploadBtn').disabled = true;
+  try {
+    $('statusLine').textContent = '正在重建清单（继承线上 status）…';
+    const manifest = await buildManifest();
+    const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest));
+    const items = [
+      ...selected.map((s) => ({ key: s.key, file: s.file, bytes: s.file.size, isManifest: false })),
+      ...assets.map((a) => ({ key: a.key, file: a.file, bytes: a.file.size, isManifest: false })),
+    ];
+    items.push({ key: 'resource/index.json', bytes: manifestBytes.length, isManifest: true });
+
+    const bs = batches(items);
+    $('progress').max = bs.length;
+    $('progress').value = 0;
+    $('log').textContent = '';
+    const log = (line) => { $('log').textContent += `${line}\n`; };
+    let written = 0;
+    for (let i = 0; i < bs.length; i += 1) {
+      $('statusLine').textContent = `正在上传第 ${i + 1}/${bs.length} 批（${bs[i].length} 个对象）…`;
+      const objects = [];
+      for (const it of bs[i]) {
+        if (it.isManifest) {
+          objects.push({ key: it.key, data: b64FromBytes(manifestBytes) });
+        } else {
+          objects.push({ key: it.key, data: await toBase64(it.file) });
+        }
+      }
+      const result = await postUpload(objects);
+      written += result.written || 0;
+      log(`批次 ${i + 1}/${bs.length}：写入 ${result.written} 个对象${result.manifestMode ? `（清单：${result.manifestMode}）` : ''}`);
+      $('progress').value = i + 1;
+    }
+    $('statusLine').textContent = `上传完成：写入 ${written} 个对象，清单已自动生成（${manifest.entries.length} 条，status 继承线上）。请到管理台逐条上架新条目。`;
+  } catch (err) {
+    $('statusLine').textContent = `上传失败：${err.message}（${err.code || '无错误码'}）。可修正后重试。`;
+    $('log').textContent += `失败：${JSON.stringify(err.detail || { error: err.message })}\n`;
+  } finally {
+    $('uploadBtn').disabled = false;
+  }
+});
+
+renderSelection();

@@ -16,6 +16,25 @@ export function stripTopFolder(relativePath, topFolderName) {
 // Worker / shared/admin.js / 离线冒烟都从这里取，不再各写一份 `modules/` 字面量。
 export const MODULE_KEY_PREFIX = 'modules/';
 
+// S2 辅助资源子系统前缀（v12 §0.2 双账本模型）：与 modules/ 平级、互不列举互不计数。
+// 二级目录取 YAML 的 system 映射（dnd-5e→dnd / coc / dh / fu / other），不是 tags。
+export const RESOURCE_KEY_PREFIX = 'resource/';
+
+// 清单是 S2 索引唯一真值（无 D1）；它自身也落在 resource/ 前缀内。
+export const RESOURCE_INDEX_KEY = `${RESOURCE_KEY_PREFIX}index.json`;
+
+// R2 没有目录对象，目录只是 key 前缀。S2 条目 JSON 与封面都挂在 system 二级目录下。
+export function buildResourceEntryKey(system, entryId) {
+  return `${RESOURCE_KEY_PREFIX}${system}/${entryId}.json`;
+}
+// 【美术资产接口预留·当前不启用】当前阶段不产出封面/美术资产，页面用纯文字 block。
+// dnd-tool-translate skill 未来会把翻译时顺带提取的美术资产写到 assets/art/（可多个），
+// 届时由此处派生 resource/<system>/art/<id>-<n>.webp 一类的 key（可改为通用 buildResourceArtKey）。
+// 保留本函数仅为接口占位；不调用不影响任何 S1/S2 现有路径。
+export function buildResourceCoverKey(system, entryId) {
+  return `${RESOURCE_KEY_PREFIX}${system}/covers/${entryId}.webp`;
+}
+
 // R2 没有「目录对象」，目录只是 key 前缀，天然保住目录格局。
 export function buildR2Key(slug, relativePath) {
   return `${MODULE_KEY_PREFIX}${slug}/${relativePath}`;
