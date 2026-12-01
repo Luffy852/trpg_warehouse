@@ -1479,8 +1479,8 @@ check('S2-3：五类分组 + 小卡片高密度 + 搜索 + published 过滤', ()
     assert.ok(app.includes(g), `缺五类分组：${g}`);
   }
   assert.ok(app.includes("status !== 'published'"), '公开页必须过滤 draft');
-  assert.ok(app.includes("getElementById('resource-search')"), '缺搜索框绑定');
-  assert.ok(app.includes('searchBlob'), '搜索须覆盖别名/标签');
+  assert.ok(app.includes("getElementById('resource-group')"), '须有分组下拉绑定');
+  assert.ok(app.includes("url.searchParams.set('group', g)"), '分组须可深链 ?group=');
   const css = readFileSync(join(ROOT, 'web/assets/resource.css'), 'utf8');
   assert.ok(css.includes('repeat(4, minmax(0, 1fr))'), '小卡片 4 列高密度');
   assert.ok(css.includes('--group-color') && css.includes('.res-card__bar'), '五类色条存在');
@@ -1633,6 +1633,21 @@ check('S2-13：上传页收 cover/art 并按内容登记清单 assets；详情�
   assert.ok(galHtml.includes('galleryGrid') && galHtml.includes('lightboxImg'), '画廊外壳缺 DOM');
   const build = readFileSync(join(ROOT, 'scripts/build-web.mjs'), 'utf8');
   assert.ok(build.includes("'web/assets/resource-gallery-app.js', 'web/vendor/resource-gallery.js'"), '缺画廊构建 job');
+});
+
+// ---------- S2-14 首次部署空态 + 分组下拉筛选 ----------
+check('S2-14：清单 404 显示空态引导（非报错）；首页按五类下拉筛选', () => {
+  const app = readFileSync(join(ROOT, 'web/assets/resource-app.js'), 'utf8');
+  assert.ok(app.includes('async function fetchManifest'), '须有清单读取 helper');
+  assert.ok(app.includes('res.status === 404) return { entries: [], missing: true }'), '404 须视为空桶预期');
+  assert.ok(app.includes('missing) {') && app.includes('资源库即将开放'), '空桶须显示引导而非报错');
+  assert.ok(app.includes('function renderHome(entries, group)'), '首页须按分组筛选');
+  assert.ok(app.includes('GROUPS.includes(group)'), '分组值须校验');
+  const html = readFileSync(join(ROOT, 'web/resource/index.html'), 'utf8');
+  assert.ok(html.includes('id="resource-group"') && html.includes('<select'), '首页须有分组下拉');
+  assert.ok(!html.includes('id="resource-search"'), '须去掉自由文本搜索框');
+  const css = readFileSync(join(ROOT, 'web/assets/resource.css'), 'utf8');
+  assert.ok(css.includes('.empty-state') && css.includes('.res-searchbar select'), '空态与下拉样式须存在');
 });
 
 // ---------- 汇总 ----------

@@ -17,7 +17,16 @@ body[data-page^="resource"] { color-scheme: dark; }
   border: 1px solid var(--line); border-radius: 8px; font-size: 14px;
 }
 .res-searchbar input::placeholder { color: var(--muted); }
+.res-searchbar select {
+  flex: 1; min-width: 200px; padding: 8px 10px;
+  background: var(--panel-2); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 8px; font-size: 14px; cursor: pointer;
+}
 .res-searchbar .res-count { color: var(--muted); font-size: 12px; }
+.empty-state { padding: 40px 20px; text-align: center; border: 1px dashed var(--line); border-radius: var(--radius); }
+.empty-state h2 { margin: 0 0 10px; font-size: 18px; color: var(--accent-soft); }
+.empty-state p { margin: 6px 0; color: var(--ink); font-size: 14px; }
+.empty-state p.hint { color: var(--muted); font-size: 12px; }
 
 .res-section { margin-bottom: 30px; }
 .res-section > h2 {

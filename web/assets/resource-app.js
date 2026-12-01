@@ -63,13 +63,14 @@ function cardHtml(entry) {
   </a>`;
 }
 
-function renderHome(entries, query) {
+function renderHome(entries, group) {
   const app = document.getElementById('app');
-  const q = String(query || '').trim().toLowerCase();
+  // 下拉分组筛选：全部 或 五类之一（GROUPS 之外的空值＝全部）。
+  const g = GROUPS.includes(group) ? group : '';
   const visible = entries.filter((e) => {
     if (e.status !== 'published') return false;
-    if (!q) return true;
-    return searchBlob(e).includes(q);
+    if (!g) return true;
+    return e.group === g;
   });
 
   const groups = [];
@@ -87,7 +88,7 @@ function renderHome(entries, query) {
   }
   app.innerHTML = groups.length
     ? groups.join('')
-    : `<p class="empty">${q ? '没有匹配的已发布条目。' : '目前还没有已发布的资源条目。'}</p>`;
+    : `<p class="empty">${g ? `「${escapeHtml(g)}」分组下还没有已发布的条目。` : '目前还没有已发布的资源条目。'}</p>`;
 }
 
 // 轻量 Markdown 渲染：译文 text / flavor 里带 ### 小标题、**粗体**、- 列表、|表格|。
@@ -286,10 +287,18 @@ function bindRolls(doc, tables) {
   });
 }
 
+// 读清单：404＝首次部署尚未上传数据（预期状态），返回空清单而非抛错；其它状态仍报错。
+async function fetchManifest() {
+  const res = await fetch(`${R2_BASE}/resource/index.json`, { cache: 'no-store' });
+  if (res.status === 404) return { entries: [], missing: true };
+  if (!res.ok) throw new Error(`清单读取失败（${res.status}）`);
+  const idx = await res.json();
+  return { entries: Array.isArray(idx.entries) ? idx.entries : [], missing: false };
+}
+
 async function loadEntry(id) {
-  const idxRes = await fetch(`${R2_BASE}/resource/index.json`, { cache: 'no-store' });
-  if (!idxRes.ok) throw new Error(`清单读取失败（${idxRes.status}）`);
-  const idx = await idxRes.json();
+  const idxRes = await fetchManifest();
+  const idx = idxRes;
   const entries = Array.isArray(idx.entries) ? idx.entries : [];
   const meta = entries.find((e) => e.id === id);
   // 浏览端只放 published；/upload/ 受保护壳跳过过滤，draft 也能渲染（对齐模组库 ADMIN 机制）。
@@ -382,21 +391,27 @@ async function main() {
         if (target) target.scrollIntoView({ behavior: 'smooth' });
       }
     } else {
-      const res = await fetch(`${R2_BASE}/resource/index.json`, { cache: 'no-store' });
-      if (!res.ok) throw new Error(`清单读取失败（${res.status}）`);
-      const idx = await res.json();
-      const entries = Array.isArray(idx.entries) ? idx.entries : [];
-      renderHome(entries, new URLSearchParams(location.search).get('q'));
-      const search = document.getElementById('resource-search');
-      if (search) {
-        search.value = new URLSearchParams(location.search).get('q') || '';
-        search.addEventListener('input', () => {
-          const q = search.value.trim();
+      const { entries, missing } = await fetchManifest();
+      const picker = document.getElementById('resource-group');
+      const params = new URLSearchParams(location.search);
+      const initial = params.get('group') || '';
+      if (picker) {
+        picker.value = GROUPS.includes(initial) ? initial : '';
+        picker.addEventListener('change', () => {
+          const g = picker.value;
           const url = new URL(location.href);
-          if (q) url.searchParams.set('q', q); else url.searchParams.delete('q');
+          if (g) url.searchParams.set('group', g); else url.searchParams.delete('group');
           history.replaceState(null, '', url);
-          renderHome(entries, q);
+          renderHome(entries, g);
         });
+      }
+      if (missing) {
+        // 首次部署空桶：清单还没上传（预期），显示引导而非报错。
+        app.innerHTML = '<div class="empty-state"><h2>资源库即将开放</h2>'
+          + '<p>数据尚未上传。请先完成 R2 上传与管理台上架，公开页会自动显示已发布条目。</p>'
+          + '<p class="hint">已部署代码但未上传数据时出现此页属正常现象。</p></div>';
+      } else {
+        renderHome(entries, initial);
       }
     }
   } catch (err) {

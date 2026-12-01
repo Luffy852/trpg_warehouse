@@ -16,9 +16,16 @@
 </header>
 <div class="res-topbar">
   <div class="res-searchbar">
-    <label for="resource-search">查找</label>
-    <input id="resource-search" type="search" placeholder="名称 / 别名 / 标签（中英文均可）" autocomplete="off">
-    <span class="res-count">五类分组 · 卡片可点开条目与骰表</span>
+    <label for="resource-group">筛选</label>
+    <select id="resource-group">
+      <option value="">全部分组</option>
+      <option value="装备与道具">装备与道具</option>
+      <option value="消耗品">消耗品</option>
+      <option value="状态与效应">状态与效应</option>
+      <option value="NPC与伙伴">NPC与伙伴</option>
+      <option value="机制与随机表">机制与随机表</option>
+    </select>
+    <span class="res-count">按分组筛选 · 卡片可点开条目与骰表</span>
   </div>
 </div>
 <main id="app"><p class="loading">正在载入资源…</p></main>
