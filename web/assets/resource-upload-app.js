@@ -322,10 +322,8 @@ async function buildManifest() {
   // 线上为底，本次覆盖/追加（保留未重新上传的条目，避免增量把清单洗掉）。
   for (const e of incoming) byId.set(e.id, e);
   const entries = [...byId.values()];
-  entries.sort((a, b) => (a.group < b.group ? -1 : a.group > b.group ? 1 : 0)
-    || String(a.series).localeCompare(String(b.series))
-    || Number(a.volume || 1) - Number(b.volume || 1)
-    || String(a.id).localeCompare(String(b.id)));
+  // 清单本身按 id 升序写入（A→Z），与源文件夹排列对应；管理台也按同一口径展示。
+  entries.sort((a, b) => String(a.id).localeCompare(String(b.id)));
   const byGroup = {};
   for (const e of entries) byGroup[e.group] = (byGroup[e.group] || 0) + 1;
   const manifest = {

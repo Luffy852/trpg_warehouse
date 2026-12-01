@@ -41,6 +41,10 @@ function renderHome(modules) {
   const dnd = modules.filter((m) => m.system === 'dnd');
   if (dnd.length) {
     let html = '<section class="section"><h2>DND</h2>';
+    // 辅助资源库入口放在 DND 区标题下、战役卡片前；当前资料都与 DND 相关。
+    html += '<a href="/resource" class="resource-entry" style="display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;padding:12px 16px;margin:0 0 18px;background:var(--panel);border:1px solid var(--line);border-radius:12px;text-decoration:none">'
+      + '<strong style="color:var(--accent-soft);font-size:15px">辅助资源库 →</strong>'
+      + '<span style="color:var(--muted);font-size:13px">道具、遭遇、骰表与随机事件，按五类分组速查</span></a>';
     for (const kind of ['campaign', 'module', 'encounter']) {
       const group = dnd.filter((m) => m.kind === kind);
       if (!group.length) continue;

@@ -8,7 +8,6 @@ const $ = (id) => document.getElementById(id);
 let manifest = null;
 let storage = null;
 
-const GROUP_ORDER = ['装备与道具', '消耗品', '状态与效应', 'NPC与伙伴', '机制与随机表'];
 
 async function getJSON(url, options) {
   const res = await fetch(url, { cache: 'no-store', ...(options || {}) });
@@ -47,10 +46,8 @@ function render() {
 
   const rows = visibleEntries()
     .slice()
-    .sort((a, b) => {
-      const g = GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group);
-      return g !== 0 ? g : String(a.id).localeCompare(String(b.id));
-    })
+    // 与源文件夹对应：id 升序（A→Z），不再按分组打散。
+    .sort((a, b) => String(a.id).localeCompare(String(b.id)))
     .map((e) => {
       const isPub = e.status === 'published';
       const statusClass = isPub ? 'badge ok' : 'badge';
