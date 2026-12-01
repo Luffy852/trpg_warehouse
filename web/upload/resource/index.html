@@ -30,11 +30,15 @@
     <p class="hint">把译稿源里的条目文件夹拖到下面，也可以点选择；一次拖多个或分几次加都行。程序会自己认出条目文件、封面和配图；草稿底稿会自动跳过。已经上架的条目状态会保留。</p>
     <div id="dropZone" class="drop-zone" role="button" tabindex="0" aria-label="拖入或选择条目文件夹">
       <strong>把条目文件夹拖到这里</strong>
-      <span>可一次拖多个文件夹，也可以分几次添加；点这里也能选</span>
+      <span>可一次拖多个文件夹，也可以分几次添加；如果只认出第一篇，就用下面的「多选目录」</span>
     </div>
     <div class="field">
       <label for="resDir">或选择文件夹（可继续添加）</label>
       <input id="resDir" type="file" webkitdirectory directory multiple>
+    </div>
+    <div class="row">
+      <button id="multiDirBtn" type="button">多选目录</button>
+      <span class="hint">一次选好几个文件夹，比拖拽更稳；选完还能继续加。</span>
     </div>
     <p id="selInfo" class="hint">尚未选择。</p>
     <div id="selList" class="file-list"></div>

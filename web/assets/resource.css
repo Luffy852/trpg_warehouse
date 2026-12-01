@@ -28,10 +28,11 @@ body[data-page^="resource"] { color-scheme: dark; }
 .empty-state p { margin: 6px 0; color: var(--ink); font-size: 14px; }
 .empty-state p.hint { color: var(--muted); font-size: 12px; }
 
-.res-section { margin-bottom: 30px; }
+.res-section { margin: 20px 0 30px; }
 .res-section > h2 {
   font-size: 16px; letter-spacing: .04em; color: var(--accent);
-  border-left: 3px solid var(--accent); padding-left: 10px; margin: 0 0 12px;
+  border-left: 3px solid var(--accent); padding: 0 0 8px 10px; margin: 0 0 16px;
+  border-bottom: 1px solid var(--line);
   display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
 }
 .res-section > h2 small { color: var(--muted); font-size: 12px; font-weight: 400; letter-spacing: 0; }
@@ -93,10 +94,10 @@ body[data-page^="resource"] { color-scheme: dark; }
 .res-detail-head .summary { color: var(--ink); font-size: 14px; margin: 10px 0; }
 
 .res-entry {
-  padding: 12px 14px; margin-bottom: 12px;
+  padding: 14px 16px; margin-bottom: 14px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
 }
-.res-entry h3 { margin: 0 0 8px; font-size: 15px; color: var(--accent-soft); }
+.res-entry h3 { margin: 0 0 10px; font-size: 15px; color: var(--accent-soft); }
 .entry-text { font-size: 13px; line-height: 1.7; }
 .entry-text p { margin: 0 0 8px; }
 .entry-subhead {
@@ -114,6 +115,14 @@ body[data-page^="resource"] { color-scheme: dark; }
 }
 .entry-flavor p { margin: 0 0 6px; }
 .entry-flavor p:last-child { margin-bottom: 0; }
+
+/* 叙述里的 Markdown 表格随深色主体；数据卡内的同名表格在下面单独翻成浅色。 */
+.entry-table-wrap { overflow-x: auto; margin: 8px 0; }
+.entry-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.entry-table th, .entry-table td {
+  padding: 5px 9px; border: 1px solid var(--line); text-align: left; vertical-align: top;
+}
+.entry-table th { background: var(--panel-2); color: var(--accent-soft); }
 
 /* 骰表 */
 .res-table {
@@ -151,43 +160,57 @@ body[data-page^="resource"] { color-scheme: dark; }
   color: var(--accent-soft); font-size: 13px; line-height: 1.6;
 }
 
-/* ===== 结构化数据块（主控台 statblock 标准格式，纯静态只读）===== */
+/* ===== 结构化数据块：深色页面里的浅色数据卡（对齐备团主控台怪物图鉴）===== */
+/* 这一套只管数据卡，不碰条目正文的深色底；未来任何新条目只要有 fields 就自动同款。 */
+.statblock, .entry-stat-detail {
+  --card-bg: #fffaf0;
+  --card-line: #e4d7c2;
+  --card-ink: #33291f;
+  --card-muted: #6b5d4e;
+  --card-accent: #9d3b2f;
+  --card-head: #f2ead9;
+  color: var(--card-ink);
+}
 .statblock {
-  border: 1px solid var(--line); border-radius: 10px; padding: 16px;
-  background: var(--panel-2); margin-bottom: 14px;
+  border: 1px solid var(--card-line); border-radius: 10px; padding: 16px 18px;
+  background: var(--card-bg); margin-bottom: 14px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .14);
 }
-.statblock h3 { font-size: 18px; font-weight: 800; margin: 0 0 2px; color: var(--accent); }
-.statblock .meta { font-size: 11.5px; color: var(--muted); font-style: italic; margin-bottom: 10px; }
+.statblock h3 { font-size: 18px; font-weight: 800; margin: 0 0 2px; color: var(--card-accent); }
+.statblock .meta { font-size: 11.5px; color: var(--card-muted); font-style: italic; margin-bottom: 10px; }
 .statblock .core {
-  font-size: 12px; line-height: 1.9; border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line); padding: 8px 0; margin: 10px 0;
+  font-size: 12.5px; line-height: 1.9; border-top: 1px solid var(--card-line);
+  border-bottom: 1px solid var(--card-line); padding: 8px 0; margin: 10px 0;
 }
-.statblock .core b, .statblock .field-table th b { color: var(--ink); }
+.statblock .core b, .statblock .field-table th b { color: var(--card-ink); }
 .statblock .core p, .statblock .core-row { margin: 2px 0; }
-.abtable { width: 100%; font-size: 11px; margin: 6px 0 12px; border-collapse: collapse; }
-.abtable th, .abtable td { padding: 4px 6px; border: 1px solid var(--line); text-align: center; }
-.abtable th { background: var(--panel); font-size: 10px; color: var(--muted); }
+.abtable { width: 100%; font-size: 12px; margin: 6px 0 12px; border-collapse: collapse; }
+.abtable th, .abtable td { padding: 5px 8px; border: 1px solid var(--card-line); text-align: center; }
+.abtable th { background: var(--card-head); font-size: 11px; font-weight: 700; color: var(--card-muted); }
+.abtable td { color: var(--card-ink); }
 .blk { margin: 12px 0 0; }
 .blk h4 {
-  font-size: 11px; font-weight: 800; letter-spacing: 1px; color: var(--accent);
-  border-bottom: 1px solid var(--line); padding-bottom: 3px; margin-bottom: 7px;
+  font-size: 12px; font-weight: 800; letter-spacing: .5px; color: var(--card-accent);
+  border-bottom: 1px solid var(--card-line); padding-bottom: 4px; margin-bottom: 8px;
 }
-.blk p { font-size: 12px; line-height: 1.7; margin-bottom: 7px; color: var(--muted); }
-.blk p b { color: var(--ink); }
-.field-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.blk p { font-size: 12.5px; line-height: 1.7; margin-bottom: 7px; color: var(--card-ink); }
+.blk p b { color: var(--card-accent); font-weight: 700; }
+.field-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .field-table th, .field-table td {
-  padding: 5px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top;
+  padding: 6px 10px; border-bottom: 1px solid var(--card-line); text-align: left; vertical-align: top;
 }
-.field-table th { width: 26%; color: var(--accent-soft); font-weight: 600; white-space: nowrap; }
+.field-table th { width: 26%; color: var(--card-accent); font-weight: 700; white-space: nowrap; }
+.field-table td { color: var(--card-ink); }
 .field-table .entry-list { margin: 2px 0; }
 .field-sub { display: flex; gap: 6px 14px; flex-wrap: wrap; }
-.field-sub__kv { color: var(--muted); font-size: 12px; }
-.entry-table-wrap { overflow-x: auto; margin: 8px 0; }
-.entry-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-.entry-table th, .entry-table td {
-  padding: 5px 9px; border: 1px solid var(--line); text-align: left; vertical-align: top;
+.field-sub__kv { color: var(--card-ink); font-size: 12px; }
+.statblock .entry-table-wrap { overflow-x: auto; margin: 8px 0; }
+.statblock .entry-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.statblock .entry-table th, .statblock .entry-table td {
+  padding: 5px 9px; border: 1px solid var(--card-line); text-align: left; vertical-align: top;
+  color: var(--card-ink);
 }
-.entry-table th { background: var(--panel-2); color: var(--accent-soft); }
+.statblock .entry-table th { background: var(--card-head); color: var(--card-accent); font-weight: 700; }
 
 /* 生物条目原文数据卡译文：默认折叠，避免与结构化数据卡重复；保留核对入口 */
 .entry-source-detail { margin: 10px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
@@ -200,16 +223,22 @@ body[data-page^="resource"] { color-scheme: dark; }
 .entry-source-detail[open] summary { border-bottom: 1px solid var(--line); }
 .entry-source-detail .entry-text { padding: 10px 12px; }
 
-/* 生物数据卡：叙述之后的可折叠整卡，展开后是标准 statblock（六维 + 特质/动作/反应） */
-.entry-stat-detail { margin: 10px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+/* 生物数据卡：叙述之后的浅色折叠整卡，展开后是主控台同款 statblock */
+.entry-stat-detail {
+  margin: 12px 0; border: 1px solid var(--card-line); border-radius: 10px;
+  background: var(--card-bg); box-shadow: 0 2px 8px rgba(0, 0, 0, .14);
+}
 .entry-stat-detail > summary {
-  padding: 8px 12px; cursor: pointer; color: var(--accent-soft); font-size: 12px; font-weight: 700; list-style: none;
+  padding: 10px 14px; cursor: pointer; color: var(--card-accent);
+  font-size: 12.5px; font-weight: 800; list-style: none;
 }
 .entry-stat-detail > summary::-webkit-details-marker { display: none; }
-.entry-stat-detail > summary::before { content: '▸ '; color: var(--accent); }
+.entry-stat-detail > summary::before { content: '▸ '; color: var(--card-accent); }
 .entry-stat-detail[open] > summary::before { content: '▾ '; }
-.entry-stat-detail[open] > summary { border-bottom: 1px solid var(--line); }
-.entry-stat-detail .statblock { border: 0; margin: 0; padding: 12px; background: transparent; }
+.entry-stat-detail[open] > summary { border-bottom: 1px solid var(--card-line); }
+.entry-stat-detail .statblock {
+  border: 0; margin: 0; padding: 12px 14px; background: transparent; box-shadow: none;
+}
 .entry-stat-detail .statblock h3 { display: none; }
 
 /* ===== 详情页两列：左文字整列，右图片位（有图放图，无图留空）===== */

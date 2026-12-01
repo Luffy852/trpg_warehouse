@@ -197,11 +197,42 @@ async function parseFiles() {
   selected = parsed;
   assets = imgs;
   renderSelection();
-  if (bad.length) {
-    const names = bad.slice(0, 8).map((x) => x.name).join('、');
-    $('statusLine').textContent = `跳过 ${bad.length} 个未关联/不合格文件：${names}${bad.length > 8 ? ' 等' : ''}`;
+  // 把「浏览器实际交出多少 / 认出几篇 / 跳过什么」直接写在页面上，便于一眼判断是浏览器没给全还是文件不合规。
+  const names = bad.slice(0, 6).map((x) => relPathOf(x) || x.name).join('、');
+  $('statusLine').textContent = bad.length
+    ? `本次 ${files.length} 个候选文件：认出 ${parsed.length} 篇、图片 ${imgs.length} 张；跳过 ${bad.length} 个（${names}${bad.length > 6 ? ' 等' : ''}）。`
+    : `本次 ${files.length} 个候选文件全部认出：${parsed.length} 篇、图片 ${imgs.length} 张。`;
+}
+
+// 可靠的多文件夹入口：浏览器原生「一次选多个文件夹」，不受拖拽目录项差异影响。
+async function walkHandle(handle, prefix, out) {
+  const path = prefix ? `${prefix}/${handle.name}` : handle.name;
+  if (handle.kind === 'file') {
+    const file = await handle.getFile();
+    out.push(markRel(file, path));
+    return;
+  }
+  for await (const child of handle.values()) await walkHandle(child, path, out);
+}
+
+async function pickDirs() {
+  if (!window.showDirectoryPicker) {
+    $('statusLine').textContent = '当前浏览器不支持一次多选文件夹，请用上面的选择框分几次添加。';
+    return;
+  }
+  try {
+    const picked = await window.showDirectoryPicker({ multiple: true });
+    const handles = Array.isArray(picked) ? picked : [picked];
+    const out = [];
+    for (const h of handles) await walkHandle(h, '', out);
+    $('statusLine').textContent = `已从 ${handles.length} 个文件夹读取文件…`;
+    await ingestFiles(out);
+  } catch (err) {
+    if (err && err.name !== 'AbortError') $('statusLine').textContent = `读取文件夹失败：${err.message}`;
   }
 }
+
+if ($('multiDirBtn')) $('multiDirBtn').addEventListener('click', pickDirs);
 
 // 累加而非覆盖：可以多次「继续添加文件夹」，也可以一次拖入多个文件夹。
 async function ingestFiles(newFiles) {
