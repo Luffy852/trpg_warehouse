@@ -11,8 +11,55 @@ const BATCH_BYTES = 4 * 1024 * 1024; // 单批原始字节上限；base64 后约
 const SYSTEM_DIR = { 'dnd-5e': 'dnd', dnd: 'dnd', coc: 'coc', dh: 'dh', fu: 'fu', other: 'other' };
 const GROUPS = ['装备与道具', '消耗品', '状态与效应', 'NPC与伙伴', '机制与随机表'];
 
+let rawFiles = []; // 累计选择/拖入的原始文件，支持多次添加与多文件夹
 let selected = []; // [{ key, file, meta, doc }] 条目 JSON
 let assets = [];   // [{ key, file, id }] 图片（cover / art-N）
+
+// 拖拽进来的 File 没有 webkitRelativePath，这里按拖入的目录树补一份。
+function relPathOf(file) {
+  return String(file.webkitRelativePath || file.__rel || file.name || '');
+}
+function markRel(file, rel) {
+  try { Object.defineProperty(file, '__rel', { value: rel, configurable: true }); } catch { /* 只读对象忽略 */ }
+  return file;
+}
+function fileKey(file) {
+  return `${relPathOf(file)}|${file.name}|${file.size}|${file.lastModified || 0}`;
+}
+
+// 递归读拖拽目录项；浏览器目录 API 一次只返回一批，必须读到空批为止。
+function walkEntry(entry, prefix, out) {
+  const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+  if (entry.isFile) {
+    return new Promise((resolve, reject) => {
+      entry.file((file) => { out.push(markRel(file, path)); resolve(); }, reject);
+    });
+  }
+  if (!entry.isDirectory) return Promise.resolve();
+  const reader = entry.createReader();
+  const next = () => new Promise((resolve, reject) => {
+    reader.readEntries(async (batch) => {
+      if (!batch.length) return resolve();
+      for (const child of batch) await walkEntry(child, path, out);
+      await next();
+      resolve();
+    }, reject);
+  });
+  return next();
+}
+
+async function filesFromDrop(dt) {
+  const out = [];
+  for (const item of Array.from(dt.items || [])) {
+    const entry = item.webkitGetAsEntry && item.webkitGetAsEntry();
+    if (entry) await walkEntry(entry, '', out);
+    else {
+      const file = item.getAsFile && item.getAsFile();
+      if (file) out.push(markRel(file, file.name));
+    }
+  }
+  return out;
+}
 
 function systemDir(system) {
   return SYSTEM_DIR[String(system || '').toLowerCase()] || 'other';
@@ -32,7 +79,7 @@ function artKeyOf(doc, n) {
 // 条目 JSON 与图片：排除 index.json、_work/、superseded/ 等非交付物。
 // 图片只认 cover.png 与 art-N.png（源侧现行命名），其它 png 忽略。
 function isCandidate(file) {
-  const rel = String(file.webkitRelativePath || '');
+  const rel = relPathOf(file);
   if (rel.indexOf('_work') >= 0 || rel.indexOf('superseded') >= 0) return false;
   if (/\.json$/i.test(file.name)) return file.name !== 'index.json';
   return /^cover\.png$/i.test(file.name) || /^art-\d+\.png$/i.test(file.name);
@@ -44,7 +91,7 @@ function isCandidate(file) {
 //   ② 直接选单篇条目文件夹：<slug>/... → <slug>   ← 实测用户常用选法
 //   ③ 散选文件（无相对路径）：''，全部视为同一虚拟根
 function entryDirOf(file) {
-  const parts = String(file.webkitRelativePath || '').split('/').filter(Boolean);
+  const parts = relPathOf(file).split('/').filter(Boolean);
   parts.pop(); // 去掉文件名
   const i = parts.findIndex((p) => p.toLowerCase() === 'entries');
   if (i >= 0) return parts.slice(0, i + 2).join('/');
@@ -102,8 +149,8 @@ function b64FromBytes(bytes) {
   return btoa(bin);
 }
 
-$('resDir').addEventListener('change', async (event) => {
-  const files = Array.from(event.target.files || []).filter(isCandidate);
+async function parseFiles() {
+  const files = rawFiles.filter(isCandidate);
   const parsed = [];
   const imgs = [];
   const bad = [];
@@ -140,11 +187,50 @@ $('resDir').addEventListener('change', async (event) => {
   assets = imgs;
   renderSelection();
   if (bad.length) {
-    $('statusLine').textContent = `跳过 ${bad.length} 个未关联/不合格文件：${bad.map((x) => x.file.name).join('、')}`;
+    const names = bad.slice(0, 8).map((x) => x.name).join('、');
+    $('statusLine').textContent = `跳过 ${bad.length} 个未关联/不合格文件：${names}${bad.length > 8 ? ' 等' : ''}`;
   }
+}
+
+// 累加而非覆盖：可以多次「继续添加文件夹」，也可以一次拖入多个文件夹。
+async function ingestFiles(newFiles) {
+  const seen = new Set();
+  rawFiles = [...rawFiles, ...newFiles].filter((f) => {
+    const k = fileKey(f);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  $('statusLine').textContent = `已加入 ${newFiles.length} 个文件，当前共 ${rawFiles.length} 个原始文件。`;
+  await parseFiles();
+}
+
+$('resDir').addEventListener('change', async (event) => {
+  await ingestFiles(Array.from(event.target.files || []));
+  event.target.value = ''; // 允许再次选同一个文件夹做增量添加
 });
 
+const dropZone = $('dropZone');
+if (dropZone) {
+  for (const ev of ['dragenter', 'dragover']) {
+    dropZone.addEventListener(ev, (e) => { e.preventDefault(); dropZone.classList.add('is-over'); });
+  }
+  for (const ev of ['dragleave', 'drop']) {
+    dropZone.addEventListener(ev, (e) => { e.preventDefault(); dropZone.classList.remove('is-over'); });
+  }
+  dropZone.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('is-over');
+    await ingestFiles(await filesFromDrop(e.dataTransfer));
+  });
+  dropZone.addEventListener('click', () => $('resDir').click());
+  dropZone.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('resDir').click(); }
+  });
+}
+
 $('clearBtn').addEventListener('click', () => {
+  rawFiles = [];
   selected = [];
   assets = [];
   $('resDir').value = '';

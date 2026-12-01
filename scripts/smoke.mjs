@@ -1695,7 +1695,7 @@ check('S2-16：上传页按条目根目录关联图片，直接选单篇文件�
   assert.ok(up.includes('return parts[0] ||'), '直接选单篇文件夹时须取顶层目录名');
   assert.ok(up.includes('sort((a, b) => b.dir.length - a.dir.length)'), '多条目须长根优先');
   assert.ok(up.includes('parents.find((p) => belongsToDir(dir, p.dir))'), '图片须按根目录归属关联');
-  assert.ok(html.includes('可以一次放多篇，也可以只放一篇'), '页面须明示支持单篇文件夹选法');
+  assert.ok(html.includes('一次拖多个或分几次加都行'), '页面须明示支持多文件夹/多次添加');
 });
 
 // ---------- S2-17 资源管理台按钮态与模组管理台对齐 ----------
@@ -1773,12 +1773,26 @@ check('S2-22：上传页/管理台/画廊不显技术开发注释', () => {
   assert.ok(app.includes('这还是草稿，公开页面暂时看不到'), '草稿提示须用日常语言');
 });
 
+// ---------- S2-23 拖拽与多文件夹累加 ----------
+check('S2-23：上传页支持拖入多个文件夹，并可多次累加选择', () => {
+  const html = readFileSync(join(ROOT, 'web/upload/resource/index.html'), 'utf8');
+  const up = readFileSync(join(ROOT, 'web/assets/resource-upload-app.js'), 'utf8');
+  assert.ok(html.includes('id="dropZone"') && html.includes('把条目文件夹拖到这里'), '缺拖拽区');
+  assert.ok(html.includes('可一次拖多个文件夹，也可以分几次添加'), '页面须说明多文件夹');
+  assert.ok(up.includes('async function filesFromDrop'), '缺拖拽目录递归读取');
+  assert.ok(up.includes('await walkEntry(child, path, out)'), '目录须递归读到空批');
+  assert.ok(up.includes('function fileKey(file)') && up.includes('rawFiles = [...rawFiles, ...newFiles]'), '选择须累加去重');
+  assert.ok(up.includes("event.target.value = ''"), '选完须清空 input 以便再次添加');
+  assert.ok(up.includes("dropZone.addEventListener('drop'"), '缺 drop 事件');
+  assert.ok(up.includes('rawFiles = [];'), '清空按钮须清原始文件列表');
+});
+
 // ---------- 汇总 ----------
 console.log(`\n=== 通过 ${results.length} 项断言 ===`);
 console.log(`
 沙盒已验：
   · 单元测试 npm test（契约 / 路径 / 依赖解析 / 单文件同名显式跳过 / 封面落条目根 / xmind 格式判定 / 成本闸门 / fail-closed / 一键熔断 / W2-b 更新模式唯一口径）
-  · 本冒烟 ${results.length} 项：三区输入 → 剥顶层 → R2 key 格局 → 单文件同名显式跳过 → 封面并入 → Worker return await 静态审计 → 上传页版式回归 → W2-b 勾选项 / schema / token / Worker 双侧校验 / D-01 断言分叉 → **W2-c ① 管理台受保护路由 / 全量列表 / 上架只改 status / 五列与按钮态 / 草稿预览壳 / 前台零改动** → **W2-c ② 下架只改 status / 卡片 -1 行为断言 / 上架下架互斥 / 预览与条目页新标签打开** → **W2-c ③ 删除手打 slug 确认 / 先清文件后删卡 / 失败可重试 / 删后同 slug 可再用 / 顶部静态校准模块 / 先对齐账本再写快照 / 不自动跑白名单 / R9 校准真删孤儿对象、不登记孤儿值 / R10 只翻 modules/ 前缀、前缀外不碰、本项目门槛 5GB** → **S2-15 后台四页互链与两条资源管理台路径 / S2-16 单篇文件夹封面关联 / S2-17 资源按钮态对齐 / S2-18 布尔字段中文化 / S2-19 画廊返回链接 / S2-20 固定图文分栏 / S2-21 人工校准与图片账本 / S2-22 日常语言提示** → 依赖逐项断言 → 两代 xmind 出图 → 成本闸门 → 反模式静态审计
+  · 本冒烟 ${results.length} 项：三区输入 → 剥顶层 → R2 key 格局 → 单文件同名显式跳过 → 封面并入 → Worker return await 静态审计 → 上传页版式回归 → W2-b 勾选项 / schema / token / Worker 双侧校验 / D-01 断言分叉 → **W2-c ① 管理台受保护路由 / 全量列表 / 上架只改 status / 五列与按钮态 / 草稿预览壳 / 前台零改动** → **W2-c ② 下架只改 status / 卡片 -1 行为断言 / 上架下架互斥 / 预览与条目页新标签打开** → **W2-c ③ 删除手打 slug 确认 / 先清文件后删卡 / 失败可重试 / 删后同 slug 可再用 / 顶部静态校准模块 / 先对齐账本再写快照 / 不自动跑白名单 / R9 校准真删孤儿对象、不登记孤儿值 / R10 只翻 modules/ 前缀、前缀外不碰、本项目门槛 5GB** → **S2-15 后台四页互链与两条资源管理台路径 / S2-16 单篇文件夹封面关联 / S2-17 资源按钮态对齐 / S2-18 布尔字段中文化 / S2-19 画廊返回链接 / S2-20 固定图文分栏 / S2-21 人工校准与图片账本 / S2-22 日常语言提示 / S2-23 拖拽与多文件夹累加** → 依赖逐项断言 → 两代 xmind 出图 → 成本闸门 → 反模式静态审计
   · Worker TypeScript 类型检查、Worker bundle 体积、前端 vendor 产物语法
 
 只能真机 / 用户本地验（见档案 §0.6）：

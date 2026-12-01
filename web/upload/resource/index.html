@@ -12,6 +12,9 @@
 .file-row span { color: var(--muted); white-space: nowrap; }
 .row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .log { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 12px; max-height: 200px; overflow: auto; white-space: pre-wrap; }
+.drop-zone { border: 1px dashed var(--line); border-radius: 10px; padding: 18px; text-align: center; color: var(--muted); background: var(--panel-2); cursor: pointer; margin-bottom: 12px; }
+.drop-zone strong { display: block; color: var(--ink); font-size: 14px; margin-bottom: 4px; }
+.drop-zone.is-over { border-color: var(--accent); background: var(--panel); color: var(--accent-soft); }
 </style>
 </head>
 <body data-page="resource-upload">
@@ -24,9 +27,13 @@
 <main>
   <section class="section">
     <h2>① 选择上传件</h2>
-    <p class="hint">把译稿源里的条目文件夹放进来就行，可以一次放多篇，也可以只放一篇。程序会自己认出条目文件、封面和配图；草稿底稿会自动跳过。已经上架的条目状态会保留。</p>
+    <p class="hint">把译稿源里的条目文件夹拖到下面，也可以点选择；一次拖多个或分几次加都行。程序会自己认出条目文件、封面和配图；草稿底稿会自动跳过。已经上架的条目状态会保留。</p>
+    <div id="dropZone" class="drop-zone" role="button" tabindex="0" aria-label="拖入或选择条目文件夹">
+      <strong>把条目文件夹拖到这里</strong>
+      <span>可一次拖多个文件夹，也可以分几次添加；点这里也能选</span>
+    </div>
     <div class="field">
-      <label for="resDir">条目目录（entries/ 或其中若干篇，含 assets/）</label>
+      <label for="resDir">或选择文件夹（可继续添加）</label>
       <input id="resDir" type="file" webkitdirectory directory multiple>
     </div>
     <p id="selInfo" class="hint">尚未选择。</p>
