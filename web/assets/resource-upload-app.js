@@ -172,17 +172,23 @@ async function buildManifest() {
   const online = await readOnlineManifest();
   const byId = new Map(online.entries.filter((e) => e && e.id).map((e) => [e.id, e]));
   const assetsById = new Map();
+  const assetBytesById = new Map();
   for (const a of assets) {
     if (!assetsById.has(a.id)) assetsById.set(a.id, { cover: '', art: [] });
     const rec = assetsById.get(a.id);
     if (a.kind === 'cover') rec.cover = a.key;
     else rec.art.push({ key: a.key, n: a.n });
+    assetBytesById.set(a.id, (assetBytesById.get(a.id) || 0) + a.file.size);
   }
   for (const rec of assetsById.values()) rec.art.sort((a, b) => a.n - b.n);
   const incoming = selected.map((s) => {
     const m = s.meta;
     const d = s.doc;
     const a = assetsById.get(d.id);
+    const prior = byId.get(d.id);
+    // 本次没传图片时沿用线上的图片体积；校准后 manifest 会带 asset_bytes 逐条对齐。
+    const assetBytes = assetBytesById.get(d.id)
+      ?? (prior && Number.isSafeInteger(prior.asset_bytes) ? prior.asset_bytes : 0);
     const row = {
       id: d.id,
       title_zh: d.title_zh || '',
@@ -199,16 +205,19 @@ async function buildManifest() {
       entries: m.entries || 0,
       tables: m.tables || 0,
       table_rows: m.table_rows || 0,
-      bytes: s.file.size,
+      bytes: s.file.size + assetBytes,
+      asset_bytes: assetBytes,
       publisher: m.publisher || '',
       copyright: m.copyright || '',
-      status: byId.has(d.id) ? byId.get(d.id).status : 'draft',
+      status: prior ? prior.status : 'draft',
     };
-    // 入口判定：只按本次实际上传的图片写入；未传图片的条目不写 assets。
+    // 入口判定：本次传了图片就按本次写入；没传就继承线上，避免重传 JSON 把封面/美术抹掉。
     if (a) {
       row.assets = {};
       if (a.cover) row.assets.cover = a.cover;
       if (a.art.length) row.assets.art = a.art.map((x) => x.key);
+    } else if (prior && prior.assets) {
+      row.assets = prior.assets;
     }
     return row;
   });

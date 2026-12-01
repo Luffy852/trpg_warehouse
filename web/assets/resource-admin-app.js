@@ -1,10 +1,12 @@
 // S2 辅助资源库管理台逻辑（独立产物 web/vendor/resource-admin.js）。
 // 读 /api/resource/index（Access）；逐条上架/下架、删除；不批量翻转。
 import { canPublish, canUnpublish } from '../../shared/admin.js';
+import { resourceStorageSnapshot } from '../../shared/resource.js';
 import { escapeHtml } from '../../shared/web-utils.js';
 
 const $ = (id) => document.getElementById(id);
 let manifest = null;
+let storage = null;
 
 const GROUP_ORDER = ['装备与道具', '消耗品', '状态与效应', 'NPC与伙伴', '机制与随机表'];
 
@@ -18,6 +20,7 @@ async function getJSON(url, options) {
 async function loadManifest() {
   const data = await getJSON('/api/resource/index');
   manifest = data.manifest;
+  storage = data.storage || resourceStorageSnapshot(data.manifest);
   render();
 }
 
@@ -37,6 +40,10 @@ function render() {
   $('adminSummary').textContent =
     `共 ${entries.length} 条：published ${pub} / draft ${entries.length - pub}；` +
     `账本 ${(bytes / 1024 / 1024).toFixed(2)} MB / 2048 MB（${(bytes / (2 * 1024 * 1024 * 1024) * 100).toFixed(3)}%）。`;
+
+  // 顶部显示上次人工校准留下的快照；打开页面 / 刷新清单都不重新清点文件。
+  $('storageSize').textContent = storage ? `${(storage.totalBytes / 1024 / 1024).toFixed(2)} MB` : '尚未校准';
+  $('storageAt').textContent = storage ? String(storage.calibratedAt).replace('T', ' ').slice(0, 19) : '尚未校准';
 
   const rows = visibleEntries()
     .slice()
@@ -97,6 +104,26 @@ $('adminTable').addEventListener('click', (event) => {
   if (!tr) return;
   act(tr.dataset.id, btn.dataset.act, btn.dataset.status);
 });
+
+// 只在人工点击时清点一次 resource/ 前缀；页面加载 / 刷新清单绝不调用。
+async function calibrate() {
+  if (!window.confirm('现在清点一次仓库文件吗？只会在你点的时候运行。')) return;
+  $('adminStatus').textContent = '正在校准仓库…';
+  try {
+    const data = await getJSON('/api/resource/calibrate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    $('adminStatus').textContent =
+      `校准完成：共 ${data.object_count} 个文件，清掉 ${data.deleted_orphans} 个多余文件。`;
+    await loadManifest();
+  } catch (err) {
+    $('adminStatus').textContent = `校准失败：${err.message}`;
+  }
+}
+
+$('calibrateBtn').addEventListener('click', calibrate);
 
 $('refreshBtn').addEventListener('click', () => {
   $('adminStatus').textContent = '';

@@ -87,3 +87,33 @@ export function validateResourceObject(obj) {
   if (obj.bytes > RESOURCE_MAX_OBJECT_BYTES) return '单对象超过 8MB 保护上限';
   return null;
 }
+
+// 人工校准时用到的「清单里登记过的 key」唯一口径：只认 resource/ 前缀。
+//  galleries / covers / art 都从 entries 里取，不自己拼路径、不碰 modules/。
+export function resourceExpectedKeys(manifest) {
+  const out = new Set([RESOURCE_INDEX_KEY]);
+  for (const e of (Array.isArray(manifest?.entries) ? manifest.entries : [])) {
+    if (typeof e?.json === 'string') out.add(e.json);
+    if (typeof e?.cover === 'string') out.add(e.cover); // 历史字段
+    const a = e?.assets;
+    if (typeof a?.cover === 'string') out.add(a.cover);
+    for (const k of (Array.isArray(a?.art) ? a.art : [])) if (typeof k === 'string') out.add(k);
+    for (const k of (Array.isArray(e?.keys) ? e.keys : [])) if (typeof k === 'string') out.add(k);
+  }
+  return [...out].filter((k) => isSafeResourceKey(k));
+}
+
+// 校准快照：只在人工点「校准仓库」时写入清单，页面访问只读不改。
+export function resourceStorageSnapshot(manifest) {
+  const c = manifest && manifest.calibration;
+  if (!c || typeof c !== 'object') return null;
+  const totalBytes = c.total_bytes;
+  const calibratedAt = c.calibrated_at;
+  if (!Number.isSafeInteger(totalBytes) || totalBytes < 0) return null;
+  if (typeof calibratedAt !== 'string' || !calibratedAt) return null;
+  return {
+    totalBytes,
+    calibratedAt,
+    objectCount: Number.isSafeInteger(c.object_count) ? c.object_count : null,
+  };
+}

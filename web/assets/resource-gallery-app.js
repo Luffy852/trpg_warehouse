@@ -14,7 +14,16 @@ function resourceUrl(key) {
 
 async function main() {
   const app = $('app');
-  const id = new URLSearchParams(location.search).get('id') || '';
+  const params = new URLSearchParams(location.search);
+  const id = params.get('id') || '';
+  // 从草稿预览点进画廊时回到预览壳，公开页点进来则回到正式条目页。
+  // 不用 history.back()：画廊常在新标签打开，历史里没有来源页。
+  const back = $('backLink');
+  if (back && id) {
+    back.href = params.get('admin') === '1'
+      ? `/upload/resource/preview.html?id=${encodeURIComponent(id)}`
+      : `/resource/detail.html?id=${encodeURIComponent(id)}`;
+  }
   try {
     const res = await fetch(`${R2_BASE}/resource/index.json`, { cache: 'no-store' });
     if (!res.ok) throw new Error(`清单读取失败（${res.status}）`);

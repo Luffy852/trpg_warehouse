@@ -24,11 +24,17 @@
 <header class="site-header">
   <div class="site-header__inner">
     <div class="brand"><h1>辅助资源库管理台</h1><span><a href="/upload/resource/">← 资源上传页</a> · <a href="/upload/admin.html">模组管理台 →</a> · <a href="/">浏览端首页</a></span></div>
-    <p class="disclaimer">本页受 Cloudflare Access 保护。上架/下架逐条执行；删除按清单字段精确删对象，不列举 R2 桶。浏览端只显示 published。</p>
+    <p class="disclaimer">这里只给你自己管理条目用。草稿不会出现在公开页面，确认内容没问题后再上架。</p>
   </div>
 </header>
 <main>
   <section class="section">
+    <div class="admin-storage">
+      <button id="calibrateBtn" class="btn btn--sm" type="button">校准仓库</button>
+      <span class="admin-storage__item">仓库规模 <strong id="storageSize">—</strong></span>
+      <span class="admin-storage__item">上次校准 <strong id="storageAt">尚未校准</strong></span>
+    </div>
+    <p class="hint">只在需要时点一次即可；平时打开页面不会重新清点文件。</p>
     <h2>清单概览</h2>
     <p id="adminSummary" class="hint">正在载入清单…</p>
     <div class="row">
@@ -36,7 +42,7 @@
       <label class="checkbox-row"><input id="showDraft" type="checkbox" checked> 显示 draft</label>
       <label class="checkbox-row"><input id="showPublished" type="checkbox" checked> 显示 published</label>
     </div>
-    <p class="hint">「条目页」在新标签页查看正式页；draft 条目点「预览页」进入受保护的预览壳，形态与正式页一致，确认后再上架。draft 数据本身上传后即在公开域，浏览端只是不渲染、不挂书架。</p>
+    <p class="hint">「预览页」先看草稿效果，「条目页」看正式页面，都会在新标签打开。确认没问题再上架，公开页才会显示。</p>
     <p id="adminStatus" class="hint"></p>
     <div id="adminTable"></div>
   </section>

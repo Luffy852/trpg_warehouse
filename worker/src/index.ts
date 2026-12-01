@@ -30,6 +30,8 @@ import {
   validateResourceObject,
   projectedResourceBytes,
   exceedsResourceCap,
+  resourceExpectedKeys,
+  resourceStorageSnapshot,
   RESOURCE_BUDGET_BYTES,
 } from '../../shared/resource.js';
 import { extractReferences, buildAvailableSet, findMissingDeps } from '../../shared/deps.js';
@@ -117,6 +119,11 @@ export default {
       if (path === '/api/resource/index' && request.method === 'GET') {
         await requireAccess(request, env);
         return await handleResourceIndex(env);
+      }
+      // 人工校准：唯一允许列举 resource/ 前缀的入口；页面访问 / 刷新清单绝不调用。
+      if (path === '/api/resource/calibrate' && request.method === 'POST') {
+        await requireAccess(request, env);
+        return await handleResourceCalibrate(env);
       }
       if (path === '/api/resource/upload' && request.method === 'POST') {
         await requireAccess(request, env);
@@ -900,11 +907,94 @@ async function writeResourceManifest(env: Env, manifest: any): Promise<void> {
 async function handleResourceIndex(env: Env): Promise<Response> {
   try {
     const { manifest } = await readResourceManifest(env);
-    return json({ ok: true, manifest });
+    return json({ ok: true, manifest, storage: resourceStorageSnapshot(manifest) });
   } catch (err) {
     console.error('[resource] index read failed', err);
     return json({ error: '清单读取失败（fail-closed）', code: 'MANIFEST_UNREADABLE' }, 503);
   }
+}
+
+// 人工校准专用：只列 resource/ 前缀，且只被 handleResourceCalibrate 调用。
+// 页面访问、刷新清单、上架、上传、删除都不调它；没有 cron / alarm / 定时翻桶。
+async function listResourceBucketObjects(env: Env): Promise<AdminBucketObject[]> {
+  const out: AdminBucketObject[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await env.ASSETS_BUCKET.list({ prefix: RESOURCE_KEY_PREFIX, limit: 1000, cursor });
+    for (const obj of page.objects) out.push({ key: obj.key, size: obj.size });
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return out;
+}
+// S2 校准快照要显示
+
+// 与 S1 模组管理台对齐，但只在人手动点「校准仓库」时跑一次：
+// 清 resource/ 前缀下无登记的对象 → 按真实对象体积对齐账本 → 把快照写进清单。
+async function handleResourceCalibrate(env: Env): Promise<Response> {
+  if (!isWritesEnabled(env)) {
+    return json({ error: '写口已熔断，暂停校准（成本保护）', code: 'WRITES_DISABLED' }, 503);
+  }
+  let current: { manifest: any; exists: boolean };
+  try {
+    current = await readResourceManifest(env);
+  } catch {
+    return json({ error: '清单不可信，拒绝校准（fail-closed）', code: 'MANIFEST_UNREADABLE' }, 503);
+  }
+
+  const objects = await listResourceBucketObjects(env);
+  const expected = new Set(resourceExpectedKeys(current.manifest));
+  const orphans = objects.filter((o) => !expected.has(o.key));
+  let deletedOrphans = 0;
+  const remaining: string[] = [];
+  for (const obj of orphans) {
+    try {
+      await env.ASSETS_BUCKET.delete(obj.key);
+      deletedOrphans += 1;
+    } catch {
+      remaining.push(obj.key);
+    }
+  }
+  if (remaining.length) {
+    return json(
+      { ok: false, error: '部分无登记文件未清掉，本次不改账本，可重试', code: 'PARTIAL_RESOURCE_CALIBRATE', deletedOrphans, remaining },
+      409,
+    );
+  }
+
+  const survivors = objects.filter((o) => expected.has(o.key));
+  const sizes = new Map(survivors.map((o) => [o.key, o.size]));
+  // 每条的 bytes 对齐到它自己登记的对象（JSON + 封面 + 配图），以后上传闸门算得准。
+  for (const e of current.manifest.entries) {
+    const keys = resourceExpectedKeys({ entries: [e] }).filter((k) => k !== RESOURCE_INDEX_KEY);
+    e.bytes = keys.reduce((n, k) => n + (sizes.get(k) ?? 0), 0);
+    const jsonKey = typeof e.json === 'string' ? e.json : '';
+    e.asset_bytes = keys.reduce((n, k) => n + (k === jsonKey ? 0 : (sizes.get(k) ?? 0)), 0);
+  }
+  current.manifest.total_bytes = current.manifest.entries.reduce(
+    (sum: number, e: any) => sum + (Number.isSafeInteger(e.bytes) ? e.bytes : 0), 0,
+  );
+  // 快照算的是 resource/ 前缀真实占用（含清单自身），只展示，不参与写口闸门。
+  const actualBytes = survivors.reduce((sum, o) => sum + o.size, 0);
+  const calibratedAt = new Date().toISOString();
+  current.manifest.calibration = {
+    total_bytes: actualBytes,
+    calibrated_at: calibratedAt,
+    object_count: survivors.length,
+    deleted_orphans: deletedOrphans,
+  };
+  try {
+    await writeResourceManifest(env, current.manifest);
+  } catch {
+    return json({ error: '校准写入校验失败', code: 'MANIFEST_VERIFY_FAILED' }, 500);
+  }
+  return json({
+    ok: true,
+    total_bytes: actualBytes,
+    calibrated_at: calibratedAt,
+    object_count: survivors.length,
+    deleted_orphans: deletedOrphans,
+    verified: true,
+  });
 }
 
 // 批量上传：body = { objects:[{ key, data(base64), bytes? }] }。

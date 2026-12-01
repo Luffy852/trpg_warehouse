@@ -503,10 +503,12 @@ check('预留量只增不减：放弃上传留下的预留会提前拦死容量�
   assert.equal(exceedsBucketCap(projectedUsage(used + reserved, 0, 0.1 * GB_UNIT), 5 * GB_UNIT), true);
   assert.equal(exceedsBucketCap(projectedUsage(used, 0, 0.1 * GB_UNIT), 5 * GB_UNIT), false);
 });
-// W2-c 第 3 步白名单：唯一的 R2 列举 helper，只被「删除 / 校准」两个人触发写口调用。
-// 用户 R3-4 / R7 第 6 题明确授权「人手动点一次、当场翻一次」，但绝不能变成定时自动跑。
-const LIST_HELPER_START = 'async function listAdminBucketObjects';
-const LIST_HELPER_END = '// 顶部校准模块要显示';
+// 白名单：两个 R2 列举 helper，各只被人工写口调用。
+// S1：模组删除 / 模组校准；S2：只有资源校准。绝不能变成定时自动跑。
+const LIST_HELPERS = [
+  ['async function listAdminBucketObjects', '// 顶部校准模块要显示'],
+  ['async function listResourceBucketObjects', '// S2 校准快照要显示'],
+];
 
 check('反模式静态审计：成本机制不含 cron / alarm / setInterval / GraphQL；list() 只在人工白名单内', () => {
   const dirs = [join(ROOT, 'worker/src'), join(ROOT, 'shared'), join(ROOT, 'web/assets'), join(ROOT, 'scripts')];
@@ -518,12 +520,15 @@ check('反模式静态审计：成本机制不含 cron / alarm / setInterval / G
       // 审计脚本自身含这些关键字的字面量；且它只在沙盒跑，不部署，不参与成本路径
       if (name === 'smoke.mjs') continue;
       let text = readFileSync(join(dir, name), 'utf8');
-      // 唯一允许的列举 helper：把它的代码行抹成空行（保留行数，不影响其它断言）
-      if (name === 'index.ts' && text.includes(LIST_HELPER_START)) {
-        const a = text.indexOf(LIST_HELPER_START);
-        const b = text.indexOf(LIST_HELPER_END, a);
-        assert.ok(b > a, '白名单 helper 的结束标记必须存在');
-        text = text.slice(0, a) + text.slice(a, b).replace(/[^\n]/g, ' ') + text.slice(b);
+      // 两个允许的列举 helper：把代码行抹成空行（保留行数，不影响其它断言）
+      if (name === 'index.ts') {
+        for (const [start, end] of LIST_HELPERS) {
+          if (!text.includes(start)) continue;
+          const a = text.indexOf(start);
+          const b = text.indexOf(end, a);
+          assert.ok(b > a, `白名单 helper 的结束标记必须存在：${start}`);
+          text = text.slice(0, a) + text.slice(a, b).replace(/[^\n]/g, ' ') + text.slice(b);
+        }
       }
       // 只把「代码行」算命中；注释里说明这些词是允许的
       for (const line of text.split('\n')) {
@@ -1007,12 +1012,17 @@ check('W2-c ③：删除前端手打确认 + 行为断言（公开卡片 -1 / �
   assert.ok(fn.includes('deletedObjects'), '回执要报清掉几个文件');
 });
 
-check('W2-c ③：不自动跑写成断言——列举只在一个 helper 里，只被两个人工写口调用', () => {
-  assert.equal((adminWorker.match(/\.list\(/g) ?? []).length, 1, '全 Worker 只允许一处 R2 列举');
+check('W2-c ③：不自动跑写成断言——列举只在两个人工 helper 里，只被人工写口调用', () => {
+  assert.equal((adminWorker.match(/\.list\(/g) ?? []).length, 2, '全 Worker 只允许两处 R2 列举（S1 / S2 各一处）');
   assert.equal(
     (adminWorker.match(/listAdminBucketObjects\(/g) ?? []).length,
     3,
-    '定义 1 次 + 删除 / 校准各调用 1 次，不得扩散到别处',
+    '定义 1 次 + 模组删除 / 模组校准各调用 1 次，不得扩散到别处',
+  );
+  assert.equal(
+    (adminWorker.match(/listResourceBucketObjects\(/g) ?? []).length,
+    2,
+    '定义 1 次 + 资源校准调用 1 次，页面访问不得调用',
   );
   assert.ok(deleteFn.includes('listAdminBucketObjects(env, `${MODULE_KEY_PREFIX}${slug}/`)'), '删除也只翻该条目前缀');
   assert.ok(calibrateFn.includes('listAdminBucketObjects(env, MODULE_KEY_PREFIX)'), '校准只翻 modules/ 前缀');
@@ -1049,7 +1059,7 @@ check('W2-c ③ 先红后绿：回退「预览页三字」/「手打确认」/�
     '新实现不应留任何孤儿值',
   );
   assert.ok(calibrateFn.includes('ASSETS_BUCKET.delete(obj.key)'), '还原后应变绿：真删垃圾');
-  assert.equal((adminWorker.match(/\.list\(/g) ?? []).length, 1, '列举点数量白名单还原后应变绿');
+  assert.equal((adminWorker.match(/\.list\(/g) ?? []).length, 2, '列举点数量白名单还原后应变绿（S1 / S2 各一处）');
   assert.equal(adminRowActions('draft').previewLabel, '预览页');
 });
 
@@ -1431,28 +1441,32 @@ check('S2-2 单对象保护上限 8MB；bytes 以实际为准', () => {
   assert.ok(validateResourceObject({ key: 'modules/a', bytes: 1 }));
 });
 
-check('S2-2 Worker 四个资源写口全在 /api/resource/*、显式 requireAccess、return await', () => {
+check('S2-2 Worker 五个资源端点全在 /api/resource/*、显式 requireAccess、return await', () => {
   const src = readFileSync(join(ROOT, 'worker/src/index.ts'), 'utf8');
-  for (const ep of ['index', 'upload', 'status', 'delete']) {
+  for (const ep of ['index', 'calibrate', 'upload', 'status', 'delete']) {
     assert.ok(src.includes(`path === '/api/resource/${ep}'`), `缺端点 /api/resource/${ep}`);
     const seg = src.slice(src.indexOf(`path === '/api/resource/${ep}'`));
     assert.ok(seg.slice(0, 200).includes('requireAccess(request, env)'), `${ep} 未过 Access`);
     assert.ok(seg.slice(0, 260).includes('return await handleResource'), `${ep} 未 return await`);
   }
-  // 不碰 S1 的列举 helper / D1 表（前缀隔离核心）；只扫代码行，注释里的说明不算
+  // 不碰 S1 的列举 helper / D1 表（前缀隔离核心）；校准是唯一例外，单独断言。
   const resourceHandlers = src.slice(
     src.indexOf('// S2 辅助资源子系统：清单写口'),
     src.indexOf('async function handleDownload('),
   );
-  const codeLines = resourceHandlers
+  const calStart = resourceHandlers.indexOf('async function listResourceBucketObjects');
+  const calEnd = resourceHandlers.indexOf('// 批量上传', calStart);
+  assert.ok(calStart >= 0 && calEnd > calStart, '校准段必须存在且可分离');
+  const ordinary = resourceHandlers.slice(0, calStart) + resourceHandlers.slice(calEnd);
+  const codeLines = ordinary
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith('//') && !l.startsWith('*') && !l.startsWith('/*'));
   const body = codeLines.join('\n');
-  assert.ok(!body.includes('listAdminBucketObjects'), 'S2 写口不得调用 S1 列举 helper');
+  assert.ok(!body.includes('listAdminBucketObjects'), 'S2 常规写口不得调用 S1 列举 helper');
   assert.ok(!body.includes('env.DB'), 'S2 写口不得碰 D1');
   assert.ok(!body.includes('modules/'), 'S2 写口不得出现 modules/ 前缀');
-  assert.ok(!body.includes('.list('), 'S2 写口不得翻桶');
+  assert.ok(!body.includes('.list('), 'S2 常规写口不得翻桶，只有人工校准例外');
 });
 
 // ---------- S2-3 静态页（additive，S1 前台零改动）----------
@@ -1569,7 +1583,7 @@ check('S2-9：管理台每行新标签打开条目页；上传页从 JSON 建清
   assert.ok(adHtml.includes('.open-link'), '缺跳转链接样式');
   const up = readFileSync(join(ROOT, 'web/assets/resource-upload-app.js'), 'utf8');
   assert.ok(up.includes('for (const e of incoming) byId.set(e.id, e)'), '清单须以线上为底合并本次条目');
-  assert.ok(up.includes("status: byId.has(d.id) ? byId.get(d.id).status : 'draft'"), 'status 须继承线上');
+  assert.ok(up.includes("status: prior ? prior.status : 'draft'"), 'status 须继承线上');
   assert.ok(up.includes('function keyOf(doc)'), 'R2 key 须从 JSON 内容推导');
   const upHtml = readFileSync(join(ROOT, 'web/upload/resource/index.html'), 'utf8');
   assert.ok(!upHtml.includes('includeIndex'), '不应再有手动上传清单的开关');
@@ -1619,13 +1633,13 @@ check('S2-13：上传页收 cover/art 并按内容登记清单 assets；详情�
   assert.ok(up.includes('row.assets.cover = a.cover') && up.includes('row.assets.art'), '清单 assets 须按实际上传写入');
   assert.ok(up.includes('/^cover\\.png$/i') && up.includes('/^art-\\d+\\.png$/i'), '须认源侧图片命名');
   const upHtml = readFileSync(join(ROOT, 'web/upload/resource/index.html'), 'utf8');
-  assert.ok(upHtml.includes('assets/cover.png') && upHtml.includes('art-N.png'), '上传页说明须列图片类型');
+  assert.ok(upHtml.includes('程序会自己认出条目文件、封面和配图'), '上传页须用日常语言说清图片会被识别');
   const app = readFileSync(join(ROOT, 'web/assets/resource-app.js'), 'utf8');
   assert.ok(app.includes('res-detail-visual') && app.includes('res-detail-layout'), '详情页须有响应式封面容器');
   assert.ok(app.includes('gallery.html?id=') && app.includes('res-art-entry'), '详情页须有美术资源入口');
   assert.ok(app.includes("Array.isArray(assets.art)"), '入口须按清单 assets.art 判定');
   const css = readFileSync(join(ROOT, 'web/assets/resource.css'), 'utf8');
-  assert.ok(css.includes('.res-detail-layout.has-visual') && css.includes('@media (max-width: 860px)'), '封面须响应式');
+  assert.ok(css.includes('grid-template-columns: minmax(0, 1fr) 248px') && css.includes('@media (max-width: 900px)'), '文字列与图片列须固定分栏且响应式');
   const gal = readFileSync(join(ROOT, 'web/assets/resource-gallery-app.js'), 'utf8');
   assert.ok(gal.includes('lightbox') && gal.includes('ArrowRight') && gal.includes('Escape'), '画廊须有灯箱与键盘操作');
   assert.ok(!/art-\$?\{|art-N/.test(gal) || gal.includes('aria-label'), '画廊不显示 art-N 命名');
@@ -1681,7 +1695,7 @@ check('S2-16：上传页按条目根目录关联图片，直接选单篇文件�
   assert.ok(up.includes('return parts[0] ||'), '直接选单篇文件夹时须取顶层目录名');
   assert.ok(up.includes('sort((a, b) => b.dir.length - a.dir.length)'), '多条目须长根优先');
   assert.ok(up.includes('parents.find((p) => belongsToDir(dir, p.dir))'), '图片须按根目录归属关联');
-  assert.ok(html.includes('直接选单篇条目文件夹'), '页面须明示支持单篇文件夹选法');
+  assert.ok(html.includes('可以一次放多篇，也可以只放一篇'), '页面须明示支持单篇文件夹选法');
 });
 
 // ---------- S2-17 资源管理台按钮态与模组管理台对齐 ----------
@@ -1702,12 +1716,69 @@ check('S2-18：fields 里的布尔值展示为「是 / 否」，不裸显 true /
   assert.ok(app.includes('escapeHtml(valueText(v))'), '标量渲染须走中文化');
 });
 
+// ---------- S2-19 画廊返回链接按 id 指回来源，不用历史回退 ----------
+check('S2-19：画廊「返回条目页」可点，草稿返回预览壳、公开返回正式页', () => {
+  const html = readFileSync(join(ROOT, 'web/resource/gallery.html'), 'utf8');
+  const gal = readFileSync(join(ROOT, 'web/assets/resource-gallery-app.js'), 'utf8');
+  const app = readFileSync(join(ROOT, 'web/assets/resource-app.js'), 'utf8');
+  assert.ok(html.includes('id="backLink"') && !html.includes('javascript:history.back()'), '不得用无效的历史回退');
+  assert.ok(gal.includes('/upload/resource/preview.html?id='), '草稿画廊须回预览壳');
+  assert.ok(gal.includes('/resource/detail.html?id='), '公开画廊须回正式条目页');
+  assert.ok(app.includes("ADMIN ? '&admin=1' : ''"), '预览壳进画廊须带草稿标记');
+});
+
+// ---------- S2-20 详情页左文右图固定分栏 ----------
+check('S2-20：正文整列固定宽度，图片位不挤正文，无图也保留右列', () => {
+  const app = readFileSync(join(ROOT, 'web/assets/resource-app.js'), 'utf8');
+  const css = readFileSync(join(ROOT, 'web/assets/resource.css'), 'utf8');
+  assert.ok(app.includes('<div class="res-detail-main">'), '标题/条目/数据卡/速查表须同在左列');
+  assert.ok(!app.includes('has-visual'), '有图无图都用同一套两列布局');
+  assert.ok(css.includes('grid-template-columns: minmax(0, 1fr) 248px'), '右列须固定宽度');
+  assert.ok(css.includes('height: 260px') && css.includes('object-fit: contain'), '封面须固定在图片位内');
+  assert.ok(css.includes('@media (max-width: 900px)'), '窄屏才堆叠');
+});
+
+// ---------- S2-21 资源库人工校准 + 账本含图片 ----------
+check('S2-21：资源库有人工校准，页面访问不翻桶；账本含封面/配图', () => {
+  const worker = readFileSync(join(ROOT, 'worker/src/index.ts'), 'utf8');
+  const shared = readFileSync(join(ROOT, 'shared/resource.js'), 'utf8');
+  const ad = readFileSync(join(ROOT, 'web/assets/resource-admin-app.js'), 'utf8');
+  const html = readFileSync(join(ROOT, 'web/upload/resource/admin.html'), 'utf8');
+  const up = readFileSync(join(ROOT, 'web/assets/resource-upload-app.js'), 'utf8');
+  assert.ok(worker.includes("path === '/api/resource/calibrate'"), '缺人工校准端点');
+  assert.ok(worker.includes('async function handleResourceCalibrate'), '缺校准实现');
+  assert.ok(worker.includes('listResourceBucketObjects(env)'), '校准才列举 resource/ 前缀');
+  assert.ok(shared.includes('export function resourceExpectedKeys'), '孤儿判定须走唯一口径');
+  assert.ok(shared.includes('export function resourceStorageSnapshot'), '快照口径须唯一');
+  assert.ok(html.includes('校准仓库') && html.includes('仓库规模') && html.includes('上次校准'), '管理台缺校准入口');
+  const loadFn = ad.slice(ad.indexOf('async function loadManifest'), ad.indexOf('function visibleEntries'));
+  assert.ok(!loadFn.includes('calibrate'), '打开页面/刷新清单绝不能自动校准');
+  assert.ok(ad.includes("'/api/resource/calibrate'"), '按钮须打人工校准端点');
+  assert.ok(up.includes('asset_bytes') && up.includes('prior && prior.assets'), '图片体积进账本且重传 JSON 不抹图');
+});
+
+// ---------- S2-22 后台提示说人话 ----------
+check('S2-22：上传页/管理台/画廊不显技术开发注释', () => {
+  const up = readFileSync(join(ROOT, 'web/upload/resource/index.html'), 'utf8');
+  const ad = readFileSync(join(ROOT, 'web/upload/resource/admin.html'), 'utf8');
+  const gal = readFileSync(join(ROOT, 'web/resource/gallery.html'), 'utf8');
+  for (const jargon of ['Cloudflare Access', 'R2', 'base64', '<slug>', 'assets/cover.png', 'draft']) {
+    assert.ok(!up.includes(jargon), `上传页不该出现技术词：${jargon}`);
+  }
+  assert.ok(up.includes('这里只给你自己维护资料用'), '上传页须用日常语言');
+  assert.ok(ad.includes('这里只给你自己管理条目用'), '管理台须用日常语言');
+  assert.ok(!ad.includes('按清单字段精确删对象'), '管理台不得显技术注释');
+  assert.ok(gal.includes('点图片可以放大看'), '画廊提示须用日常语言');
+  const app = readFileSync(join(ROOT, 'web/assets/resource-app.js'), 'utf8');
+  assert.ok(app.includes('这还是草稿，公开页面暂时看不到'), '草稿提示须用日常语言');
+});
+
 // ---------- 汇总 ----------
 console.log(`\n=== 通过 ${results.length} 项断言 ===`);
 console.log(`
 沙盒已验：
   · 单元测试 npm test（契约 / 路径 / 依赖解析 / 单文件同名显式跳过 / 封面落条目根 / xmind 格式判定 / 成本闸门 / fail-closed / 一键熔断 / W2-b 更新模式唯一口径）
-  · 本冒烟 ${results.length} 项：三区输入 → 剥顶层 → R2 key 格局 → 单文件同名显式跳过 → 封面并入 → Worker return await 静态审计 → 上传页版式回归 → W2-b 勾选项 / schema / token / Worker 双侧校验 / D-01 断言分叉 → **W2-c ① 管理台受保护路由 / 全量列表 / 上架只改 status / 五列与按钮态 / 草稿预览壳 / 前台零改动** → **W2-c ② 下架只改 status / 卡片 -1 行为断言 / 上架下架互斥 / 预览与条目页新标签打开** → **W2-c ③ 删除手打 slug 确认 / 先清文件后删卡 / 失败可重试 / 删后同 slug 可再用 / 顶部静态校准模块 / 先对齐账本再写快照 / 不自动跑白名单 / R9 校准真删孤儿对象、不登记孤儿值 / R10 只翻 modules/ 前缀、前缀外不碰、本项目门槛 5GB** → **S2-15 后台四页互链与两条资源管理台路径 / S2-16 单篇文件夹封面关联 / S2-17 资源按钮态对齐 / S2-18 布尔字段中文化** → 依赖逐项断言 → 两代 xmind 出图 → 成本闸门 → 反模式静态审计
+  · 本冒烟 ${results.length} 项：三区输入 → 剥顶层 → R2 key 格局 → 单文件同名显式跳过 → 封面并入 → Worker return await 静态审计 → 上传页版式回归 → W2-b 勾选项 / schema / token / Worker 双侧校验 / D-01 断言分叉 → **W2-c ① 管理台受保护路由 / 全量列表 / 上架只改 status / 五列与按钮态 / 草稿预览壳 / 前台零改动** → **W2-c ② 下架只改 status / 卡片 -1 行为断言 / 上架下架互斥 / 预览与条目页新标签打开** → **W2-c ③ 删除手打 slug 确认 / 先清文件后删卡 / 失败可重试 / 删后同 slug 可再用 / 顶部静态校准模块 / 先对齐账本再写快照 / 不自动跑白名单 / R9 校准真删孤儿对象、不登记孤儿值 / R10 只翻 modules/ 前缀、前缀外不碰、本项目门槛 5GB** → **S2-15 后台四页互链与两条资源管理台路径 / S2-16 单篇文件夹封面关联 / S2-17 资源按钮态对齐 / S2-18 布尔字段中文化 / S2-19 画廊返回链接 / S2-20 固定图文分栏 / S2-21 人工校准与图片账本 / S2-22 日常语言提示** → 依赖逐项断言 → 两代 xmind 出图 → 成本闸门 → 反模式静态审计
   · Worker TypeScript 类型检查、Worker bundle 体积、前端 vendor 产物语法
 
 只能真机 / 用户本地验（见档案 §0.6）：

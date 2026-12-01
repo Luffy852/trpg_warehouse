@@ -346,13 +346,13 @@ function renderDetail(payload) {
   const src = data.source || {};
   const sourceLine = [src.publisher, src.file].filter(Boolean).join(' · ');
   const draftNotice = ADMIN && meta.status !== 'published'
-    ? `<div class="res-draft-notice">草稿预览态：该条目仍是 draft，浏览端不可见；此处与正式条目页形态一致，确认后再上架。</div>`
+    ? `<div class="res-draft-notice">这还是草稿，公开页面暂时看不到。确认内容没问题后，去资源管理台上架。</div>`
     : '';
   // 美术入口：清单条目的 assets 由上传动作写入（传了才有），前端只读不推导。
   const assets = meta.assets || {};
   const coverUrl = assets.cover ? resourceUrl(assets.cover) : '';
   const artCount = Array.isArray(assets.art) ? assets.art.length : 0;
-  const galleryUrl = `/resource/gallery.html?id=${encodeURIComponent(meta.id)}`;
+  const galleryUrl = `/resource/gallery.html?id=${encodeURIComponent(meta.id)}${ADMIN ? '&admin=1' : ''}`;
   const artEntry = artCount
     ? `<a class="res-art-entry" href="${escapeHtml(galleryUrl)}" target="_blank" rel="noopener">美术资源（${artCount} 张）↗</a>`
     : '';
@@ -363,24 +363,27 @@ function renderDetail(payload) {
         ${artEntry}
       </aside>`
     : '';
+  // 左列固定承载全部文字内容；右列预留给封面/美术入口，没图也保留空位，图片尺寸不再挤压正文。
   app.innerHTML = `
     ${draftNotice}
-    <div class="res-detail-layout ${visual ? 'has-visual' : ''}">
-    <div class="res-detail-head ${badge}">
-      <span class="res-detail-head__bar" aria-hidden="true"></span>
-      <div>
-        <h2>${escapeHtml(meta.title_zh || meta.title_en)}</h2>
-        <p class="meta">${escapeHtml(meta.group || '')}${meta.volume > 1 ? ` · 第 ${meta.volume} 卷` : ''}${meta.category ? ` · ${escapeHtml(meta.category)}` : ''}</p>
-        <p class="summary">${escapeHtml(meta.summary || '')}</p>
-        ${sourceLine ? `<p class="meta">来源：${escapeHtml(sourceLine)}</p>` : ''}
+    <div class="res-detail-layout">
+      <div class="res-detail-main">
+        <div class="res-detail-head ${badge}">
+          <span class="res-detail-head__bar" aria-hidden="true"></span>
+          <div>
+            <h2>${escapeHtml(meta.title_zh || meta.title_en)}</h2>
+            <p class="meta">${escapeHtml(meta.group || '')}${meta.volume > 1 ? ` · 第 ${meta.volume} 卷` : ''}${meta.category ? ` · ${escapeHtml(meta.category)}` : ''}</p>
+            <p class="summary">${escapeHtml(meta.summary || '')}</p>
+            ${sourceLine ? `<p class="meta">来源：${escapeHtml(sourceLine)}</p>` : ''}
+          </div>
+        </div>
+        ${entriesHtml ? `<section class="res-section"><h2>条目</h2>${entriesHtml}</section>` : ''}
+        ${dataFields ? `<section class="res-section"><h2>数据卡 / 属性</h2>${dataFields}</section>` : ''}
+        ${tablesHtml ? `<section class="res-section"><h2>随机表 / 速查表</h2>${tablesHtml}</section>` : ''}
+        <div class="notice">本站为公开只读索引。中文译文为<strong>非官方粉丝翻译，禁止商用</strong>；原译者声明与第三方物料声明随原文完整保留。${meta.copyright ? `<br>${escapeHtml(meta.copyright)}` : ''}</div>
       </div>
-    </div>
-    ${visual}
-    </div>
-    ${entriesHtml ? `<section class="res-section"><h2>条目</h2>${entriesHtml}</section>` : ''}
-    ${dataFields ? `<section class="res-section"><h2>数据卡 / 属性</h2>${dataFields}</section>` : ''}
-    ${tablesHtml ? `<section class="res-section"><h2>随机表 / 速查表</h2>${tablesHtml}</section>` : ''}
-    <div class="notice">本站为公开只读索引。中文译文为<strong>非官方粉丝翻译，禁止商用</strong>；原译者声明与第三方物料声明随原文完整保留。${meta.copyright ? `<br>${escapeHtml(meta.copyright)}` : ''}</div>`;
+      ${visual}
+    </div>`;
   bindRolls(document, tables);
 }
 

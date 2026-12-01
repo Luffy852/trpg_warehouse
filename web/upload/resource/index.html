@@ -18,13 +18,13 @@
 <header class="site-header">
   <div class="site-header__inner">
     <div class="brand"><h1>上传辅助资源</h1><span><a href="/">← 浏览端首页</a> · <a href="/upload/">模组上传页 →</a> · <a href="/upload/resource/admin.html">资源管理台 →</a></span></div>
-    <p class="disclaimer">本页受 Cloudflare Access 保护；浏览端始终公开只读。资源写入 R2 的 <code>resource/</code> 前缀，与模组 <code>modules/</code> 完全隔离。</p>
+    <p class="disclaimer">这里只给你自己维护资料用；公开页面只能看，不能改。</p>
   </div>
 </header>
 <main>
   <section class="section">
     <h2>① 选择上传件</h2>
-    <p class="hint">选择译稿源 <code>entries/</code> 目录，或直接选单篇条目文件夹（可整选，也可只选若干篇）。页面只收三类交付物：<code>&lt;slug&gt;.json</code> + 可选 <code>assets/cover.png</code> + 可选 <code>assets/art/art-N.png</code>；<code>_work/</code> 底稿自动忽略。<strong>R2 key 与清单都由 JSON 内容自动生成</strong>，图片按同一条目文件夹自动关联；已上架状态继承保留。</p>
+    <p class="hint">把译稿源里的条目文件夹放进来就行，可以一次放多篇，也可以只放一篇。程序会自己认出条目文件、封面和配图；草稿底稿会自动跳过。已经上架的条目状态会保留。</p>
     <div class="field">
       <label for="resDir">条目目录（entries/ 或其中若干篇，含 assets/）</label>
       <input id="resDir" type="file" webkitdirectory directory multiple>
@@ -35,7 +35,7 @@
 
   <section class="section">
     <h2>② 上传</h2>
-    <p class="hint">分批上传，单批 ≤ 4MB（base64 前）。清单由本页从所选 JSON 自动重建：线上已有条目为底、本次覆盖/追加，<code>status</code> 继承线上（新条目 draft）；<strong>条目的封面/美术入口按本次实际上传的图片写入清单</strong>——传了才显示，没传就没有入口（不用改 JSON）。清单对象排在最后写入。</p>
+    <p class="hint">点开始上传后，页面会分批传完再自动整理目录。以前上传过的条目保持不变，新上传的条目先放草稿；封面和配图传了才显示。整理完去资源管理台确认，再上架给公开页面。</p>
     <div class="row">
       <button id="uploadBtn" type="button" disabled>开始上传</button>
       <button id="clearBtn" type="button" disabled>清空选择</button>
