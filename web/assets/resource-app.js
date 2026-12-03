@@ -5,6 +5,7 @@
 // 与模组库 site.js 同一机制：ADMIN = 路径在 /upload/ 下；区别是这里两个壳共用同一份 R2 清单，
 // 只靠 ADMIN 决定是否跳过前端过滤（模组库是公开/后台两个不同端点）。
 import { escapeHtml } from '../../shared/web-utils.js';
+import { rowCells, rollResultText } from '../../shared/resource-table.js';
 
 const ADMIN = location.pathname.startsWith('/upload/');
 
@@ -317,17 +318,18 @@ function statBlockHtml(entry, cardText = '') {
   </div>`;
 }
 
-function rowHtml(row) {
-  const roll = row.roll ?? row.roll_min ?? '';
-  const label = row.label != null ? row.label : (row.text != null ? row.text : '');
-  return `<tr><td class="dice-roll">${escapeHtml(String(roll))}</td><td>${escapeHtml(String(label))}</td></tr>`;
+function rowHtml(row, cols) {
+  const cells = rowCells(row, cols).map((value, index) =>
+    `<td${index === 0 ? ' class="dice-roll"' : ''}>${escapeHtml(String(value))}</td>`,
+  ).join('');
+  return `<tr>${cells}</tr>`;
 }
 
 function tableHtml(table) {
   const id = `res-tbl-${table.id}`;
   const cols = Array.isArray(table.columns) ? table.columns : ['点数', '结果'];
   const head = cols.map((c) => `<th>${escapeHtml(String(c))}</th>`).join('');
-  const rows = (table.rows || []).map(rowHtml).join('');
+  const rows = (table.rows || []).map((row) => rowHtml(row, cols)).join('');
   const trigger = table.trigger ? `<p class="table-trigger">触发：${escapeHtml(String(table.trigger))}</p>` : '';
   const isRollable = table.kind === 'random_table' || !!table.dice;
   const rollBtn = isRollable
@@ -376,7 +378,7 @@ function bindRolls(doc, tables) {
       const row = (table.rows || []).find(
         (r) => Number(r.roll) === target || (Array.isArray(r.roll_range) && target >= Number(r.roll_range[0]) && target <= Number(r.roll_range[1])),
       );
-      const text = row ? (row.label || row.text || '') : '（本表无对应行）';
+      const text = row ? rollResultText(row) : '（本表无对应行）';
       if (out) out.textContent = `掷出 ${target}：${text}`;
     });
   });
