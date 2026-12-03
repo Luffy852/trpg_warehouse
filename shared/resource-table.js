@@ -27,7 +27,18 @@ export function rowCells(row, columns) {
   const roll = pick(row, 'roll');
   const label = pick(row, 'label');
   const detail = pick(row, 'detail');
-  if (cols.length <= 2) return [roll, label || detail];
+  if (cols.length <= 2) {
+    // 表头明确是「名称」时，第二列就取名称，这是另一类两列表的既定口径。
+    if (/名称/.test(String(cols[1] ?? ''))) return [roll, label || detail];
+    // 「点数 | 效果」这类：源表首格写作「1（红宝石）」，转 YAML 时被拆成
+    // roll + label，效果文字落在 text。必须还原成「1（红宝石） | 效果文字」，
+    // 否则 label || detail 会吞掉效果，表头写「效果」却只显示宝石名。
+    if (label && detail) {
+      const wrap = String(label).startsWith('（') ? String(label) : `（${label}）`;
+      return [`${roll}${wrap}`, detail];
+    }
+    return [roll, label || detail];
+  }
   return [roll, label, detail, ...Array(Math.max(0, cols.length - 3)).fill('')];
 }
 
